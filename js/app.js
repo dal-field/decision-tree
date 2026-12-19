@@ -351,7 +351,7 @@
       '<input class="card-title" id="card-title" type="text" maxlength="120" value="' +
       tree.escapeHtml(node.title) +
       '" placeholder="Title" aria-label="Title" />' +
-      '<textarea class="card-description" id="card-description" placeholder="What takes place during this step">' +
+      '<textarea class="card-description" id="card-description" placeholder="Step description...">' +
       tree.escapeHtml(node.description) +
       "</textarea>" +
       '<div class="option-list">' +
