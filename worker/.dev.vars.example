@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local wrangler. Never commit real secrets.
+AUTH_PEPPER=replace-with-a-long-random-local-pepper

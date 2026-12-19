@@ -33,6 +33,59 @@ button {
   cursor: pointer;
 }
 
+.auth-screen {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.auth-card {
+  width: min(420px, 100%);
+}
+
+.auth-title {
+  margin: 0 0 8px;
+  font-size: 1.55rem;
+  line-height: 1.25;
+}
+
+.auth-copy {
+  margin: 0 0 18px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.auth-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #fcfcfc;
+  color: var(--ink);
+}
+
+.auth-code {
+  letter-spacing: 0.18em;
+  font-size: 1.15rem;
+}
+
+.auth-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.auth-back {
+  width: 100%;
+  margin-top: 8px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -496,7 +549,13 @@ button {
 .toast[hidden],
 .tree-page[hidden],
 .cards-page[hidden],
-.menu-panel[hidden] {
+.menu-panel[hidden],
+.app[hidden],
+.auth-screen[hidden],
+.auth-error[hidden],
+#auth-email-form[hidden],
+#auth-code-form[hidden],
+#auth-missing[hidden] {
   display: none;
 }
 
@@ -580,7 +639,8 @@ button {
     border-radius: 16px;
   }
 
-  .card-title {
+  .card-title,
+  .auth-title {
     font-size: 1.3rem;
   }
 
