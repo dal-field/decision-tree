@@ -154,11 +154,6 @@
     return node ? node.title || "Title" : "Missing card";
   }
 
-  function destinationLabel(process, option) {
-    if (!option.targetNodeId || !process.nodes[option.targetNodeId]) return "Ends here";
-    return nodeTitle(process, option.targetNodeId);
-  }
-
   function pathSegments(process) {
     const segments = [];
     if (!session.history.length) {
@@ -349,11 +344,6 @@
             '<button type="button" class="option-remove" data-remove-option="' +
             tree.escapeHtml(option.id) +
             '" aria-label="Remove option">×</button>' +
-            '<button type="button" class="option-dest" data-choose="' +
-            tree.escapeHtml(option.id) +
-            '">Leads to ' +
-            tree.escapeHtml(destinationLabel(process, option)) +
-            "</button>" +
             "</div>"
           );
         })
@@ -392,10 +382,6 @@
         store.touch(process);
         persist();
         renderPath(process);
-        const dest = els.cardStage.querySelector(
-          '[data-option-row="' + option.id + '"] .option-dest'
-        );
-        if (dest) dest.textContent = "Leads to " + destinationLabel(process, option);
       });
       input.addEventListener("keydown", function (event) {
         if (event.key === "Enter") {
