@@ -297,18 +297,6 @@ button {
   padding: 8px 0;
 }
 
-.option-dest {
-  grid-column: 1 / -1;
-  margin: 0 6px 6px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 0;
-  cursor: pointer;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-
 .option-go,
 .option-link,
 .option-remove,
@@ -332,12 +320,6 @@ button {
 .add-option:hover,
 .quiet-btn:hover {
   background: #f0f0f0;
-}
-
-.option-dest:hover,
-.option-dest:focus {
-  color: var(--ink);
-  text-decoration: underline;
 }
 
 .add-option {
@@ -584,13 +566,6 @@ button {
     grid-column: 1 / -1;
     grid-row: 1;
     padding-bottom: 2px;
-  }
-
-  .option-dest {
-    grid-column: 1;
-    grid-row: 2;
-    margin: 0;
-    align-self: center;
   }
 
   .option-go {
