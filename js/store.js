@@ -20,6 +20,7 @@
       id: uid("n"),
       title: title == null ? "" : String(title),
       description: description == null ? "" : String(description),
+      namedByOptionId: null,
       options: [],
     };
   }
@@ -109,6 +110,7 @@
         id: id,
         title: node.title == null ? "" : String(node.title),
         description: node.description == null ? "" : String(node.description),
+        namedByOptionId: node.namedByOptionId || null,
         options: Array.isArray(node.options)
           ? node.options.map(function (option) {
               return {
@@ -130,6 +132,7 @@
         }
       });
     });
+    assignTitleOwners({ startNodeId: startNodeId, nodes: nodes });
     return {
       id: process.id || uid("p"),
       name: String(process.name || "Untitled process"),
@@ -138,6 +141,81 @@
       nodes: nodes,
       updatedAt: process.updatedAt || nowIso(),
     };
+  }
+
+  function findOption(process, optionId) {
+    if (!process || !optionId) return null;
+    const ids = Object.keys(process.nodes);
+    for (let i = 0; i < ids.length; i += 1) {
+      const node = process.nodes[ids[i]];
+      const option = node.options.find(function (item) {
+        return item.id === optionId;
+      });
+      if (option) return { node: node, option: option };
+    }
+    return null;
+  }
+
+  function incomingOptions(process, nodeId) {
+    const found = [];
+    Object.keys(process.nodes).forEach(function (id) {
+      process.nodes[id].options.forEach(function (option) {
+        if (option.targetNodeId === nodeId) found.push(option);
+      });
+    });
+    return found;
+  }
+
+  function assignTitleOwners(process) {
+    Object.keys(process.nodes).forEach(function (id) {
+      const node = process.nodes[id];
+      if (id === process.startNodeId) {
+        node.namedByOptionId = null;
+        return;
+      }
+      const owner = node.namedByOptionId ? findOption(process, node.namedByOptionId) : null;
+      if (owner && owner.option.targetNodeId === id) return;
+      const incoming = incomingOptions(process, id);
+      if (
+        incoming.length === 1 &&
+        (!node.title || node.title === incoming[0].label)
+      ) {
+        node.namedByOptionId = incoming[0].id;
+        if (!node.title) node.title = incoming[0].label;
+        return;
+      }
+      node.namedByOptionId = null;
+    });
+  }
+
+  function claimTitle(process, option, node) {
+    if (!process || !option || !node || node.id === process.startNodeId) return;
+    node.namedByOptionId = option.id;
+    node.title = option.label;
+  }
+
+  function syncTitleFromOption(process, option) {
+    if (!option || !option.targetNodeId || !process.nodes[option.targetNodeId]) return;
+    const target = process.nodes[option.targetNodeId];
+    if (target.namedByOptionId !== option.id) return;
+    target.title = option.label;
+  }
+
+  function syncOptionFromTitle(process, node) {
+    if (!node || !node.namedByOptionId) return;
+    const found = findOption(process, node.namedByOptionId);
+    if (!found || found.option.targetNodeId !== node.id) {
+      node.namedByOptionId = null;
+      return;
+    }
+    found.option.label = node.title;
+  }
+
+  function releaseTitle(process, optionId) {
+    Object.keys(process.nodes).forEach(function (id) {
+      const node = process.nodes[id];
+      if (node.namedByOptionId === optionId) node.namedByOptionId = null;
+    });
   }
 
   function remapProcess(process, name) {
@@ -153,14 +231,27 @@
         id: newId,
         title: node.title,
         description: node.description,
+        namedByOptionId: node.namedByOptionId || null,
         options: node.options.map(function (option) {
           return {
             id: uid("o"),
             label: option.label,
             targetNodeId: option.targetNodeId ? idMap[option.targetNodeId] || null : null,
+            sourceOptionId: option.id,
           };
         }),
       };
+    });
+    const optionIdMap = {};
+    Object.keys(nodes).forEach(function (newId) {
+      nodes[newId].options.forEach(function (option) {
+        optionIdMap[option.sourceOptionId] = option.id;
+        delete option.sourceOptionId;
+      });
+    });
+    Object.keys(nodes).forEach(function (newId) {
+      const owner = nodes[newId].namedByOptionId;
+      nodes[newId].namedByOptionId = owner ? optionIdMap[owner] || null : null;
     });
     return {
       id: uid("p"),
@@ -222,5 +313,10 @@
     importPayload: importPayload,
     touch: touch,
     nodeList: nodeList,
+    findOption: findOption,
+    claimTitle: claimTitle,
+    syncTitleFromOption: syncTitleFromOption,
+    syncOptionFromTitle: syncOptionFromTitle,
+    releaseTitle: releaseTitle,
   };
 })(window);
