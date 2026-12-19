@@ -10,9 +10,10 @@ This site is plain HTML, CSS, and JavaScript. It runs from any folder of files a
 - Edit a card’s title, description, and options in place
 - Choose an option to open the card it leads to
 - Add options that create a new card, or link an option to an existing earlier or later card
-- **Tree** page: the whole process from a larger view
+- **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
 - Process switching, JSON export, and JSON import live in the Menu
-- Saved data uses the same `decision-tree-app-v1` browser storage and JSON format as before
+- A new process starts with one empty card. Adding an option and following it opens another empty card
+- Saved data uses the same `decision-tree-app-v1` browser storage and JSON format as before. An untouched copy of the old sample process is cleared on load; processes you created or edited are kept
 
 ## Run locally
 

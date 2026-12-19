@@ -18,8 +18,8 @@
   function createNode(title, description) {
     return {
       id: uid("n"),
-      title: title || "Untitled decision",
-      description: description || "",
+      title: title == null ? "" : String(title),
+      description: description == null ? "" : String(description),
       options: [],
     };
   }
@@ -27,16 +27,13 @@
   function createOption(label, targetNodeId) {
     return {
       id: uid("o"),
-      label: label || "New option",
+      label: label == null ? "" : String(label),
       targetNodeId: targetNodeId == null ? null : targetNodeId,
     };
   }
 
   function createProcess(name) {
-    const start = createNode(
-      "Start",
-      "Describe what happens at the first decision in this process."
-    );
+    const start = createNode("", "");
     return {
       id: uid("p"),
       name: name || "Untitled process",
@@ -47,97 +44,30 @@
     };
   }
 
-  function sampleProcess() {
-    const call = createNode(
-      "A call comes in",
-      "Greet the caller and find out why they are calling. This sample shows how a later answer can loop back to an earlier decision."
-    );
-    const existing = createNode(
-      "Existing client needs help",
-      "Ask what the client needs today. Several later branches return here after that part of the call is handled."
-    );
-    const inquiry = createNode(
-      "New inquiry",
-      "Collect the caller's name, phone number, and a short description of the matter."
-    );
-    const screen = createNode(
-      "Screen the new matter",
-      "Decide whether the office can help. If more facts are needed, send the caller back to intake."
-    );
-    const billing = createNode(
-      "Billing question",
-      "Look up the invoice, explain the balance, and answer the billing question."
-    );
-    const court = createNode(
-      "Court date or deadline",
-      "Confirm the date, time, and place. Offer a reschedule path if the current setting does not work."
-    );
-    const other = createNode(
-      "Other request",
-      "Write down the request and tell the caller when someone will follow up."
-    );
-    const reschedule = createNode(
-      "Offer new times",
-      "Give the next available times. If none of them work, return to the client's original question list."
-    );
-
-    call.options = [
-      createOption("Existing client", existing.id),
-      createOption("New inquiry", inquiry.id),
-      createOption("Wrong number", null),
-    ];
-    existing.options = [
-      createOption("Billing or invoice", billing.id),
-      createOption("Court date or deadline", court.id),
-      createOption("Something else", other.id),
-    ];
-    inquiry.options = [createOption("Details collected", screen.id)];
-    screen.options = [
-      createOption("We can help", existing.id),
-      createOption("Need more facts", inquiry.id),
-      createOption("We cannot help", null),
-    ];
-    billing.options = [
-      createOption("Question resolved", null),
-      createOption("Caller has another question", existing.id),
-    ];
-    court.options = [
-      createOption("Date confirmed", null),
-      createOption("Needs to reschedule", reschedule.id),
-    ];
-    other.options = [
-      createOption("Follow-up promised", null),
-      createOption("Caller has another question", existing.id),
-    ];
-    reschedule.options = [
-      createOption("Time chosen", null),
-      createOption("None of those work", existing.id),
-    ];
-
-    const nodes = {};
-    [call, existing, inquiry, screen, billing, court, other, reschedule].forEach(
-      function (node) {
-        nodes[node.id] = node;
-      }
-    );
-
+  function defaultState() {
+    const process = createProcess("Untitled process");
     return {
-      id: uid("p"),
-      name: "Sample: Front desk callback",
-      isSample: true,
-      startNodeId: call.id,
-      nodes: nodes,
-      updatedAt: nowIso(),
+      version: 1,
+      activeProcessId: process.id,
+      processes: [process],
     };
   }
 
-  function defaultState() {
-    const sample = sampleProcess();
-    return {
-      version: 1,
-      activeProcessId: sample.id,
-      processes: [sample],
-    };
+  function isUntouchedSample(process) {
+    return Boolean(process && process.isSample);
+  }
+
+  function dropUntouchedSamples(state) {
+    const kept = state.processes.filter(function (process) {
+      return !isUntouchedSample(process);
+    });
+    if (kept.length === state.processes.length) return state;
+    if (!kept.length) return defaultState();
+    state.processes = kept;
+    if (!kept.some(function (process) { return process.id === state.activeProcessId; })) {
+      state.activeProcessId = kept[0].id;
+    }
+    return state;
   }
 
   function clone(value) {
@@ -148,12 +78,13 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
+      let parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.processes) || !parsed.processes.length) {
         return defaultState();
       }
       parsed.processes = parsed.processes.map(normalizeProcess).filter(Boolean);
       if (!parsed.processes.length) return defaultState();
+      parsed = dropUntouchedSamples(parsed);
       if (!parsed.processes.some(function (p) { return p.id === parsed.activeProcessId; })) {
         parsed.activeProcessId = parsed.processes[0].id;
       }
@@ -176,13 +107,13 @@
       if (!node || typeof node !== "object") return;
       nodes[id] = {
         id: id,
-        title: String(node.title || "Untitled decision"),
-        description: String(node.description || ""),
+        title: node.title == null ? "" : String(node.title),
+        description: node.description == null ? "" : String(node.description),
         options: Array.isArray(node.options)
           ? node.options.map(function (option) {
               return {
                 id: option.id || uid("o"),
-                label: String(option.label || "Option"),
+                label: option.label == null ? "" : String(option.label),
                 targetNodeId: option.targetNodeId || null,
               };
             })
@@ -282,7 +213,6 @@
     createNode: createNode,
     createOption: createOption,
     createProcess: createProcess,
-    sampleProcess: sampleProcess,
     load: load,
     save: save,
     clone: clone,

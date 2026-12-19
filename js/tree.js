@@ -189,7 +189,7 @@
         (layout.unreachable.indexOf(id) !== -1 ? '<span class="flag">Unlinked</span>' : "") +
         "</div>" +
         "<h3>" +
-        escapeHtml(node.title) +
+        escapeHtml(node.title || "Title") +
         "</h3>" +
         (node.options.length
           ? "<ul>" + optionItems + "</ul>" + extra
