@@ -14,6 +14,25 @@
       .replace(/"/g, "&quot;");
   }
 
+  function nodeHasContent(node) {
+    if (!node) return false;
+    if (String(node.title || "").trim()) return true;
+    if (String(node.description || "").trim()) return true;
+    return Array.isArray(node.options) && node.options.length > 0;
+  }
+
+  function isPointedTo(process, nodeId) {
+    return Object.keys(process.nodes).some(function (id) {
+      return process.nodes[id].options.some(function (option) {
+        return option.targetNodeId === nodeId;
+      });
+    });
+  }
+
+  function shouldShowUnlinked(process, nodeId) {
+    return nodeHasContent(process.nodes[nodeId]) || isPointedTo(process, nodeId);
+  }
+
   function layoutProcess(process) {
     const ranks = {};
     const visited = {};
@@ -39,7 +58,7 @@
     }
 
     const unreachable = Object.keys(process.nodes).filter(function (id) {
-      return ranks[id] == null;
+      return ranks[id] == null && shouldShowUnlinked(process, id);
     });
     let nextRank =
       Object.keys(ranks).reduce(function (max, id) {
