@@ -4,7 +4,7 @@
   const GAP_X = 48;
   const GAP_Y = 88;
   const PAD_X = 72;
-  const PAD_Y = 62;
+  const PAD_Y = 78;
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -206,12 +206,12 @@
         badge.type = "button";
         badge.className = "flag start-badge";
         badge.textContent = "Start";
-        badge.style.top = pos.y - 52 + "px";
         badge.addEventListener("click", function () {
           onSelect(id);
         });
         container.appendChild(badge);
         badge.style.left = pos.x + (NODE_W - badge.offsetWidth) / 2 + "px";
+        badge.style.top = pos.y - badge.offsetHeight - 14 + "px";
       }
       const flags =
         (hasLoop ? '<span class="flag loop">Loop</span>' : "") +
