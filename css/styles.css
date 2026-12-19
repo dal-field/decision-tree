@@ -282,8 +282,16 @@ button {
 }
 
 .option-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.option-body {
+  flex: 1;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto auto;
   gap: 4px;
   align-items: center;
   border: 1px solid var(--line);
@@ -310,11 +318,17 @@ button {
 }
 
 .option-go {
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-width: 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fcfcfc;
   color: var(--ink);
   font-size: 1.15rem;
   line-height: 1;
   font-weight: 650;
-  min-width: 36px;
+  padding: 8px 12px;
 }
 
 .option-go:hover,
@@ -560,36 +574,19 @@ button {
     font-size: 1.3rem;
   }
 
-  .option-row {
-    grid-template-columns: 1fr auto auto auto;
+  .option-body {
     padding: 8px 8px 8px 12px;
-  }
-
-  .option-label {
-    grid-column: 1;
-    grid-row: 1;
-    padding-bottom: 2px;
-  }
-
-  .option-go {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .option-link {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  .option-remove {
-    grid-column: 4;
-    grid-row: 1;
   }
 
   .option-go,
   .option-link,
   .option-remove {
     padding: 8px 8px;
+  }
+
+  .option-go {
+    min-width: 40px;
+    padding: 8px 10px;
   }
 
   .cards-page {
