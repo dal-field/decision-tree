@@ -6,7 +6,7 @@
     <title>Decision Tree</title>
     <meta
       name="description"
-      content="Build and play interactive decision-tree processes with branching options and loop-backs."
+      content="Walk and edit a decision process one card at a time."
     />
     <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./css/styles.css" />
@@ -14,67 +14,56 @@
   <body>
     <div id="app" class="app">
       <header class="topbar">
-        <div class="brand">
-          <button type="button" class="icon-btn sidebar-toggle" id="sidebar-toggle" aria-label="Show processes">
-            Processes
+        <nav class="tabs" aria-label="Pages">
+          <button type="button" class="tab is-active" data-page="cards">Cards</button>
+          <button type="button" class="tab" data-page="tree">Tree</button>
+        </nav>
+        <div class="menu-wrap">
+          <button
+            type="button"
+            class="menu-btn"
+            id="menu-btn"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="menu-panel"
+            aria-label="Menu"
+          >
+            Menu
           </button>
-          <div>
-            <p class="brand-kicker">Guided scripts</p>
-            <h1>Decision Tree</h1>
+          <div class="menu-panel" id="menu-panel" hidden>
+            <p class="menu-process" id="menu-process-name"></p>
+            <div class="menu-section">
+              <p class="menu-label">Processes</p>
+              <ul class="menu-process-list" id="process-list"></ul>
+            </div>
+            <div class="menu-actions">
+              <button type="button" class="menu-item" id="new-process-btn">New process</button>
+              <button type="button" class="menu-item" id="rename-process-btn">Rename process</button>
+              <button type="button" class="menu-item" id="duplicate-process-btn">Duplicate process</button>
+              <button type="button" class="menu-item" id="delete-process-btn">Delete process</button>
+              <button type="button" class="menu-item" id="export-btn">Export JSON</button>
+              <button type="button" class="menu-item" id="import-btn">Import JSON</button>
+              <button type="button" class="menu-item danger" id="delete-card-btn">Delete this card</button>
+            </div>
           </div>
         </div>
-        <div class="topbar-process">
-          <label class="sr-only" for="process-name">Process name</label>
-          <input id="process-name" class="process-name" type="text" maxlength="80" />
-        </div>
-        <nav class="view-switch" aria-label="View">
-          <button type="button" class="view-btn is-active" data-view="builder">Builder</button>
-          <button type="button" class="view-btn" data-view="player">Player</button>
-        </nav>
-        <div class="topbar-actions">
-          <button type="button" class="btn" id="export-btn">Export JSON</button>
-          <button type="button" class="btn" id="import-btn">Import JSON</button>
-          <input id="import-file" class="sr-only" type="file" accept="application/json,.json" />
-        </div>
+        <input id="import-file" class="sr-only" type="file" accept="application/json,.json" />
       </header>
 
-      <div class="workspace">
-        <aside class="sidebar" id="sidebar">
-          <div class="sidebar-head">
-            <h2>Processes</h2>
-            <button type="button" class="btn btn-primary" id="new-process-btn">New process</button>
+      <main class="main">
+        <section id="cards-page" class="cards-page">
+          <nav class="path" id="path" aria-label="Where you are"></nav>
+          <div class="card-stage" id="card-stage"></div>
+        </section>
+
+        <section id="tree-page" class="tree-page" hidden>
+          <div class="tree-scroll" id="tree-scroll">
+            <div class="tree-fit" id="tree-fit">
+              <div class="tree-canvas" id="tree-canvas"></div>
+            </div>
           </div>
-          <ul class="process-list" id="process-list"></ul>
-          <p class="sidebar-note">Saved in this browser. Export a process to back it up or move it.</p>
-        </aside>
-
-        <main class="main">
-          <section id="builder-view" class="builder-view">
-            <div class="builder-toolbar">
-              <button type="button" class="btn" id="add-decision-btn">Add decision</button>
-              <button type="button" class="btn" id="set-start-btn">Set as start</button>
-              <button type="button" class="btn btn-danger" id="delete-decision-btn">Delete decision</button>
-              <p class="toolbar-hint" id="builder-hint"></p>
-            </div>
-            <div class="builder-split">
-              <div class="tree-pane">
-                <div class="pane-head">
-                  <h2>Process map</h2>
-                  <p>Solid lines continue forward. Dashed amber lines loop back to an earlier decision.</p>
-                </div>
-                <div class="tree-scroll" id="tree-scroll">
-                  <div class="tree-canvas" id="tree-canvas"></div>
-                </div>
-              </div>
-              <div class="editor-pane" id="editor-pane"></div>
-            </div>
-          </section>
-
-          <section id="player-view" class="player-view" hidden>
-            <div class="player-shell" id="player-shell"></div>
-          </section>
-        </main>
-      </div>
+        </section>
+      </main>
     </div>
 
     <div class="toast" id="toast" hidden role="status"></div>
@@ -88,7 +77,6 @@
 
     <script src="./js/store.js"></script>
     <script src="./js/tree.js"></script>
-    <script src="./js/player.js"></script>
     <script src="./js/app.js"></script>
   </body>
 </html>

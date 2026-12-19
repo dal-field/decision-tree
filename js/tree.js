@@ -126,8 +126,8 @@
     svg.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
     svg.innerHTML =
       '<defs>' +
-      '<marker id="arrow-forward" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#234868"></path></marker>' +
-      '<marker id="arrow-loop" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b45309"></path></marker>' +
+      '<marker id="arrow-forward" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#444"></path></marker>' +
+      '<marker id="arrow-loop" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a5a12"></path></marker>' +
       "</defs>";
 
     Object.keys(process.nodes).forEach(function (id) {
@@ -141,7 +141,7 @@
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
         path.setAttribute("d", edgePath(from, to, loop));
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", loop ? "#b45309" : "#234868");
+        path.setAttribute("stroke", loop ? "#8a5a12" : "#444");
         path.setAttribute("stroke-width", loop ? "2.4" : "2");
         if (loop) path.setAttribute("stroke-dasharray", "6 5");
         path.setAttribute("marker-end", loop ? "url(#arrow-loop)" : "url(#arrow-forward)");

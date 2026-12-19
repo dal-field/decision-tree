@@ -1,31 +1,32 @@
 (function () {
   const store = window.DTStore;
   const tree = window.DTTree;
-  const player = window.DTPlayer;
 
   const state = store.load();
-  let view = "builder";
-  let selectedNodeId = activeProcess() ? activeProcess().startNodeId : null;
-  let session = activeProcess() ? player.createSession(activeProcess()) : null;
+  let page = "cards";
+  let session = createSession(activeProcess());
   let toastTimer = null;
+  let destOptionId = null;
 
   const els = {
-    sidebar: document.getElementById("sidebar"),
-    sidebarToggle: document.getElementById("sidebar-toggle"),
-    processList: document.getElementById("process-list"),
-    processName: document.getElementById("process-name"),
-    builderView: document.getElementById("builder-view"),
-    playerView: document.getElementById("player-view"),
+    cardsPage: document.getElementById("cards-page"),
+    treePage: document.getElementById("tree-page"),
+    path: document.getElementById("path"),
+    cardStage: document.getElementById("card-stage"),
     treeCanvas: document.getElementById("tree-canvas"),
-    editorPane: document.getElementById("editor-pane"),
-    playerShell: document.getElementById("player-shell"),
-    builderHint: document.getElementById("builder-hint"),
+    treeFit: document.getElementById("tree-fit"),
+    treeScroll: document.getElementById("tree-scroll"),
+    processList: document.getElementById("process-list"),
+    menuBtn: document.getElementById("menu-btn"),
+    menuPanel: document.getElementById("menu-panel"),
+    menuProcessName: document.getElementById("menu-process-name"),
     toast: document.getElementById("toast"),
     modalBackdrop: document.getElementById("modal-backdrop"),
     modalTitle: document.getElementById("modal-title"),
     modalBody: document.getElementById("modal-body"),
     modalActions: document.getElementById("modal-actions"),
     importFile: document.getElementById("import-file"),
+    deleteCardBtn: document.getElementById("delete-card-btn"),
   };
 
   function activeProcess() {
@@ -40,19 +41,52 @@
     store.save(state);
   }
 
+  function createSession(process) {
+    return {
+      processId: process ? process.id : null,
+      currentNodeId: process ? process.startNodeId : null,
+      ended: false,
+      endLabel: "",
+      history: [],
+    };
+  }
+
+  function ensureSession(process) {
+    if (!process) {
+      session = createSession(null);
+      return;
+    }
+    if (!session || session.processId !== process.id) {
+      session = createSession(process);
+    }
+    if (!process.nodes[session.currentNodeId]) {
+      session = createSession(process);
+    }
+  }
+
+  function currentNode(process) {
+    return process && session ? process.nodes[session.currentNodeId] : null;
+  }
+
   function toast(message) {
     els.toast.hidden = false;
     els.toast.textContent = message;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       els.toast.hidden = true;
-    }, 2400);
+    }, 2200);
+  }
+
+  function closeMenu() {
+    els.menuPanel.hidden = true;
+    els.menuBtn.setAttribute("aria-expanded", "false");
   }
 
   function closeModal() {
     els.modalBackdrop.hidden = true;
     els.modalBody.innerHTML = "";
     els.modalActions.innerHTML = "";
+    destOptionId = null;
   }
 
   function openModal(title, bodyHtml, actions) {
@@ -62,7 +96,8 @@
     actions.forEach(function (action) {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "btn" + (action.primary ? " btn-primary" : "") + (action.danger ? " btn-danger" : "");
+      button.className =
+        "btn" + (action.primary ? " btn-primary" : "") + (action.danger ? " btn-danger" : "");
       button.textContent = action.label;
       button.addEventListener("click", action.onClick);
       els.modalActions.appendChild(button);
@@ -114,183 +149,218 @@
     }
   }
 
-  function ensureSelection(process) {
-    if (!process) {
-      selectedNodeId = null;
-      return;
+  function nodeTitle(process, nodeId) {
+    const node = process.nodes[nodeId];
+    return node ? node.title || "Untitled decision" : "Missing card";
+  }
+
+  function destinationLabel(process, option) {
+    if (!option.targetNodeId || !process.nodes[option.targetNodeId]) return "Ends here";
+    return nodeTitle(process, option.targetNodeId);
+  }
+
+  function pathSegments(process) {
+    const segments = [];
+    if (!session.history.length) {
+      segments.push({
+        kind: "node",
+        label: session.ended ? session.endLabel || "End" : nodeTitle(process, session.currentNodeId),
+        historyIndex: 0,
+        current: true,
+      });
+      return segments;
     }
-    if (!selectedNodeId || !process.nodes[selectedNodeId]) {
-      selectedNodeId = process.startNodeId;
-    }
+
+    const first = session.history[0];
+    segments.push({
+      kind: "node",
+      label: nodeTitle(process, first.nodeId),
+      historyIndex: 0,
+      current: false,
+    });
+
+    session.history.forEach(function (step, index) {
+      const fromNode = process.nodes[step.nodeId];
+      const liveOption =
+        fromNode &&
+        fromNode.options.find(function (item) {
+          return item.id === step.optionId;
+        });
+      segments.push({
+        kind: "option",
+        label: (liveOption && liveOption.label) || step.optionLabel || "Option",
+        historyIndex: index,
+        current: false,
+      });
+      const isLast = index === session.history.length - 1;
+      if (isLast && session.ended) {
+        segments.push({
+          kind: "end",
+          label: "End",
+          historyIndex: index,
+          current: true,
+        });
+      } else {
+        const destId = isLast ? session.currentNodeId : session.history[index + 1].nodeId;
+        segments.push({
+          kind: "node",
+          label: nodeTitle(process, destId),
+          historyIndex: index + 1,
+          current: isLast,
+        });
+      }
+    });
+    return segments;
   }
 
-  function renderProcessList() {
-    els.processList.innerHTML = state.processes
-      .map(function (process) {
-        const count = Object.keys(process.nodes).length;
-        return (
-          '<li class="process-item' +
-          (process.id === state.activeProcessId ? " is-active" : "") +
-          '">' +
-          '<button type="button" class="process-select" data-select-process="' +
-          tree.escapeHtml(process.id) +
-          '"><strong>' +
-          tree.escapeHtml(process.name) +
-          '</strong><div class="process-meta">' +
-          count +
-          " decision" +
-          (count === 1 ? "" : "s") +
-          "</div>" +
-          (process.isSample ? '<span class="sample-badge">Sample process</span>' : "") +
-          "</button>" +
-          '<div class="process-actions">' +
-          '<button type="button" class="btn" data-rename-process="' +
-          tree.escapeHtml(process.id) +
-          '">Rename</button>' +
-          '<button type="button" class="btn" data-duplicate-process="' +
-          tree.escapeHtml(process.id) +
-          '">Duplicate</button>' +
-          '<button type="button" class="btn btn-danger" data-delete-process="' +
-          tree.escapeHtml(process.id) +
-          '">Delete</button>' +
-          "</div></li>"
-        );
-      })
-      .join("");
-  }
-
-  function destinationControls(process, node, option) {
-    const isEnd = !option.targetNodeId;
-    const isExisting = Boolean(option.targetNodeId);
-    const optionsHtml = store
-      .nodeList(process)
-      .map(function (item) {
-        return (
-          '<option value="' +
-          tree.escapeHtml(item.id) +
-          '"' +
-          (item.id === option.targetNodeId ? " selected" : "") +
-          ">" +
-          tree.escapeHtml(item.title) +
-          (item.id === process.startNodeId ? " (start)" : "") +
-          "</option>"
-        );
-      })
-      .join("");
-
-    return (
-      '<div class="dest-choices">' +
-      '<label><input type="radio" name="dest-' +
-      tree.escapeHtml(option.id) +
-      '" data-dest="new" data-option-id="' +
-      tree.escapeHtml(option.id) +
-      '"' +
-      (!isEnd && !isExisting ? " checked" : "") +
-      " /><span>Continue to a new decision</span></label>" +
-      '<label><input type="radio" name="dest-' +
-      tree.escapeHtml(option.id) +
-      '" data-dest="existing" data-option-id="' +
-      tree.escapeHtml(option.id) +
-      '"' +
-      (isExisting ? " checked" : "") +
-      " /><span>Send this option to an existing decision</span></label>" +
-      '<label><input type="radio" name="dest-' +
-      tree.escapeHtml(option.id) +
-      '" data-dest="end" data-option-id="' +
-      tree.escapeHtml(option.id) +
-      '"' +
-      (isEnd ? " checked" : "") +
-      " /><span>End the process</span></label>" +
-      "</div>" +
-      (isExisting
-        ? '<label>Existing decision<select data-existing-target="' +
-          tree.escapeHtml(option.id) +
-          '">' +
-          optionsHtml +
-          "</select></label>"
-        : "")
-    );
-  }
-
-  function renderEditor() {
+  function goToHistory(index) {
     const process = activeProcess();
-    ensureSelection(process);
-    if (!process) {
-      els.editorPane.innerHTML = '<div class="empty-state">Create a process to begin.</div>';
+    if (!process) return;
+    if (index <= 0) {
+      session = createSession(process);
+      render();
       return;
     }
-    const node = process.nodes[selectedNodeId];
-    if (!node) {
-      els.editorPane.innerHTML = '<div class="empty-state">Select a decision on the map.</div>';
+    const step = session.history[index - 1];
+    session.history = session.history.slice(0, index);
+    const optionNode = process.nodes[step.nodeId];
+    const option =
+      optionNode &&
+      optionNode.options.find(function (item) {
+        return item.id === step.optionId;
+      });
+    if (!option || !option.targetNodeId || !process.nodes[option.targetNodeId]) {
+      session.currentNodeId = step.nodeId;
+      session.ended = true;
+      session.endLabel = step.optionLabel;
+    } else {
+      session.currentNodeId = option.targetNodeId;
+      session.ended = false;
+      session.endLabel = "";
+    }
+    render();
+  }
+
+  function renderPath(process) {
+    if (!process) {
+      els.path.innerHTML = "";
+      return;
+    }
+    const segments = pathSegments(process);
+    els.path.innerHTML =
+      "<ol>" +
+      segments
+        .map(function (segment, index) {
+          return (
+            "<li" +
+            (segment.current ? ' class="is-current"' : "") +
+            ">" +
+            (index ? '<span class="sep">/</span>' : "") +
+            '<button type="button" data-path-index="' +
+            segment.historyIndex +
+            '" data-path-kind="' +
+            segment.kind +
+            '">' +
+            tree.escapeHtml(segment.label) +
+            "</button></li>"
+          );
+        })
+        .join("") +
+      "</ol>";
+  }
+
+  function renderCard(process) {
+    if (!process) {
+      els.cardStage.innerHTML = '<div class="empty-state">Create a process from the menu.</div>';
+      return;
+    }
+    if (session.ended) {
+      els.cardStage.innerHTML =
+        '<article class="card end-card">' +
+        "<p>This path ends" +
+        (session.endLabel ? ": " + tree.escapeHtml(session.endLabel) : "") +
+        ".</p>" +
+        '<button type="button" class="quiet-btn" id="restart-btn">Start over</button>' +
+        "</article>";
+      const restartBtn = document.getElementById("restart-btn");
+      if (restartBtn) {
+        restartBtn.addEventListener("click", function () {
+          session = createSession(process);
+          render();
+        });
+      }
       return;
     }
 
-    els.editorPane.innerHTML =
-      "<h2>Edit decision</h2>" +
-      '<p class="muted">' +
-      (node.id === process.startNodeId ? "This is the start of the process." : "Players reach this decision from an option.") +
-      "</p>" +
-      '<div class="field"><label for="node-title">Title</label><input id="node-title" type="text" maxlength="120" value="' +
+    const node = currentNode(process);
+    if (!node) {
+      els.cardStage.innerHTML = '<div class="empty-state">This process has no start card.</div>';
+      return;
+    }
+
+    els.cardStage.innerHTML =
+      '<article class="card">' +
+      '<input class="card-title" id="card-title" type="text" maxlength="120" value="' +
       tree.escapeHtml(node.title) +
-      '" /></div>' +
-      '<div class="field"><label for="node-description">What takes place</label><textarea id="node-description">' +
+      '" placeholder="Title" aria-label="Title" />' +
+      '<textarea class="card-description" id="card-description" placeholder="What takes place during this decision">' +
       tree.escapeHtml(node.description) +
-      "</textarea></div>" +
-      "<h2>Options</h2>" +
-      '<p class="muted">Each option is a button in the player. Send it to a new decision, an existing decision, or the end of the process.</p>' +
+      "</textarea>" +
       '<div class="option-list">' +
       node.options
-        .map(function (option, index) {
+        .map(function (option) {
           return (
-            '<article class="option-card" data-option-card="' +
+            '<div class="option-row" data-option-row="' +
             tree.escapeHtml(option.id) +
             '">' +
-            '<div class="option-head"><strong>Option ' +
-            (index + 1) +
-            '</strong><div class="option-tools">' +
-            '<button type="button" class="btn" data-move-option="' +
-            tree.escapeHtml(option.id) +
-            '" data-dir="-1"' +
-            (index === 0 ? " disabled" : "") +
-            ">Up</button>" +
-            '<button type="button" class="btn" data-move-option="' +
-            tree.escapeHtml(option.id) +
-            '" data-dir="1"' +
-            (index === node.options.length - 1 ? " disabled" : "") +
-            ">Down</button>" +
-            '<button type="button" class="btn btn-danger" data-remove-option="' +
-            tree.escapeHtml(option.id) +
-            '">Remove</button>' +
-            "</div></div>" +
-            '<div class="field"><label>Button label</label><input type="text" maxlength="80" data-option-label="' +
+            '<input class="option-label" type="text" maxlength="80" data-option-label="' +
             tree.escapeHtml(option.id) +
             '" value="' +
             tree.escapeHtml(option.label) +
-            '" /></div>' +
-            destinationControls(process, node, option) +
-            "</article>"
+            '" placeholder="Option" aria-label="Option" />' +
+            '<button type="button" class="option-go" data-choose="' +
+            tree.escapeHtml(option.id) +
+            '" aria-label="Choose ' +
+            tree.escapeHtml(option.label) +
+            '">Go</button>' +
+            '<button type="button" class="option-link" data-link="' +
+            tree.escapeHtml(option.id) +
+            '" aria-label="Where this option leads">Link</button>' +
+            '<button type="button" class="option-remove" data-remove-option="' +
+            tree.escapeHtml(option.id) +
+            '" aria-label="Remove option">×</button>' +
+            '<button type="button" class="option-dest" data-choose="' +
+            tree.escapeHtml(option.id) +
+            '">Leads to ' +
+            tree.escapeHtml(destinationLabel(process, option)) +
+            "</button>" +
+            "</div>"
           );
         })
         .join("") +
       "</div>" +
-      '<div class="player-nav"><button type="button" class="btn btn-primary" id="add-option-btn">Add option</button></div>';
+      '<button type="button" class="add-option" id="add-option-btn">+ Add option</button>' +
+      "</article>";
 
-    const titleInput = document.getElementById("node-title");
-    const descriptionInput = document.getElementById("node-description");
+    const titleInput = document.getElementById("card-title");
+    const descriptionInput = document.getElementById("card-description");
     titleInput.addEventListener("input", function () {
       node.title = titleInput.value;
       store.touch(process);
       persist();
-      renderTreeOnly(false);
-      renderProcessList();
+      renderPath(process);
     });
     descriptionInput.addEventListener("input", function () {
       node.description = descriptionInput.value;
       store.touch(process);
       persist();
     });
+    autosize(descriptionInput);
+    descriptionInput.addEventListener("input", function () {
+      autosize(descriptionInput);
+    });
 
-    els.editorPane.querySelectorAll("[data-option-label]").forEach(function (input) {
+    els.cardStage.querySelectorAll("[data-option-label]").forEach(function (input) {
       input.addEventListener("input", function () {
         const option = node.options.find(function (item) {
           return item.id === input.getAttribute("data-option-label");
@@ -299,189 +369,240 @@
         option.label = input.value;
         store.touch(process);
         persist();
-        renderTreeOnly(false);
+      });
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          chooseOption(input.getAttribute("data-option-label"));
+        }
       });
     });
 
-    els.editorPane.querySelectorAll("[data-dest]").forEach(function (radio) {
-      radio.addEventListener("change", function () {
-        if (!radio.checked) return;
-        applyDestination(process, node, radio.getAttribute("data-option-id"), radio.getAttribute("data-dest"));
-      });
-    });
-
-    els.editorPane.querySelectorAll("[data-existing-target]").forEach(function (select) {
-      select.addEventListener("change", function () {
-        const option = node.options.find(function (item) {
-          return item.id === select.getAttribute("data-existing-target");
-        });
-        if (!option) return;
-        option.targetNodeId = select.value;
-        store.touch(process);
-        persist();
-        renderBuilder();
-      });
-    });
-
-    els.editorPane.querySelectorAll("[data-move-option]").forEach(function (button) {
+    els.cardStage.querySelectorAll("[data-choose]").forEach(function (button) {
       button.addEventListener("click", function () {
-        moveOption(node, button.getAttribute("data-move-option"), Number(button.getAttribute("data-dir")));
-        store.touch(process);
-        persist();
-        renderBuilder();
+        chooseOption(button.getAttribute("data-choose"));
       });
     });
 
-    els.editorPane.querySelectorAll("[data-remove-option]").forEach(function (button) {
+    els.cardStage.querySelectorAll("[data-link]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        openDestinationPicker(process, node, button.getAttribute("data-link"));
+      });
+    });
+
+    els.cardStage.querySelectorAll("[data-remove-option]").forEach(function (button) {
       button.addEventListener("click", function () {
         node.options = node.options.filter(function (option) {
           return option.id !== button.getAttribute("data-remove-option");
         });
         store.touch(process);
         persist();
-        renderBuilder();
+        renderCard(process);
       });
     });
 
     const addOptionBtn = document.getElementById("add-option-btn");
     if (addOptionBtn) {
       addOptionBtn.addEventListener("click", function () {
-        node.options.push(store.createOption("New option", null));
-        store.touch(process);
-        persist();
-        renderBuilder();
+        addOption(process, node);
       });
     }
   }
 
-  function applyDestination(process, node, optionId, dest) {
+  function autosize(textarea) {
+    textarea.style.height = "auto";
+    textarea.style.height = Math.max(72, textarea.scrollHeight) + "px";
+  }
+
+  function addOption(process, node) {
+    const next = store.createNode("Next step", "Describe what takes place during this decision.");
+    process.nodes[next.id] = next;
+    node.options.push(store.createOption("New option", next.id));
+    store.touch(process);
+    persist();
+    renderCard(process);
+    const inputs = els.cardStage.querySelectorAll("[data-option-label]");
+    const last = inputs[inputs.length - 1];
+    if (last) {
+      last.focus();
+      last.select();
+    }
+  }
+
+  function chooseOption(optionId) {
+    const process = activeProcess();
+    const node = currentNode(process);
+    if (!process || !node || session.ended) return;
     const option = node.options.find(function (item) {
       return item.id === optionId;
     });
     if (!option) return;
-    if (dest === "end") {
-      option.targetNodeId = null;
-    } else if (dest === "new") {
-      const created = store.createNode(option.label || "Next decision", "Describe what happens next.");
-      process.nodes[created.id] = created;
-      option.targetNodeId = created.id;
-      selectedNodeId = created.id;
-    } else if (dest === "existing") {
-      option.targetNodeId = process.startNodeId;
-    }
-    store.touch(process);
-    persist();
-    renderBuilder();
-  }
-
-  function moveOption(node, optionId, direction) {
-    const index = node.options.findIndex(function (option) {
-      return option.id === optionId;
+    session.history.push({
+      nodeId: node.id,
+      nodeTitle: node.title,
+      optionId: option.id,
+      optionLabel: option.label,
     });
-    const next = index + direction;
-    if (index < 0 || next < 0 || next >= node.options.length) return;
-    const swap = node.options[next];
-    node.options[next] = node.options[index];
-    node.options[index] = swap;
+    if (!option.targetNodeId || !process.nodes[option.targetNodeId]) {
+      session.ended = true;
+      session.endLabel = option.label;
+    } else {
+      session.currentNodeId = option.targetNodeId;
+      session.ended = false;
+      session.endLabel = "";
+    }
+    render();
   }
 
-  function renderTreeOnly(reveal) {
-    const process = activeProcess();
+  function openDestinationPicker(process, node, optionId) {
+    const option = node.options.find(function (item) {
+      return item.id === optionId;
+    });
+    if (!option) return;
+    destOptionId = optionId;
+    const buttons = store
+      .nodeList(process)
+      .map(function (item) {
+        return (
+          '<button type="button" data-dest-node="' +
+          tree.escapeHtml(item.id) +
+          '"' +
+          (item.id === option.targetNodeId ? ' class="is-current"' : "") +
+          ">" +
+          tree.escapeHtml(item.title || "Untitled decision") +
+          (item.id === process.startNodeId ? " · start" : "") +
+          (item.id === node.id ? " · this card" : "") +
+          "</button>"
+        );
+      })
+      .join("");
+    openModal(
+      "Where this option leads",
+      '<div class="dest-list">' +
+        '<button type="button" data-dest-new="1">A new card</button>' +
+        buttons +
+        '<button type="button" data-dest-end="1"' +
+        (!option.targetNodeId ? ' class="is-current"' : "") +
+        ">End the process</button>" +
+        "</div>",
+      [{ label: "Cancel", onClick: closeModal }]
+    );
+
+    els.modalBody.querySelectorAll("[data-dest-node]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        option.targetNodeId = button.getAttribute("data-dest-node");
+        store.touch(process);
+        persist();
+        closeModal();
+        renderCard(process);
+      });
+    });
+    const newBtn = els.modalBody.querySelector("[data-dest-new]");
+    if (newBtn) {
+      newBtn.addEventListener("click", function () {
+        const created = store.createNode(
+          option.label || "Next step",
+          "Describe what takes place during this decision."
+        );
+        process.nodes[created.id] = created;
+        option.targetNodeId = created.id;
+        store.touch(process);
+        persist();
+        closeModal();
+        renderCard(process);
+      });
+    }
+    const endBtn = els.modalBody.querySelector("[data-dest-end]");
+    if (endBtn) {
+      endBtn.addEventListener("click", function () {
+        option.targetNodeId = null;
+        store.touch(process);
+        persist();
+        closeModal();
+        renderCard(process);
+      });
+    }
+  }
+
+  function renderTree(process) {
     if (!process) {
       els.treeCanvas.innerHTML = '<div class="empty-state">No process selected.</div>';
       return;
     }
-    tree.render(els.treeCanvas, process, selectedNodeId, function (nodeId) {
-      selectedNodeId = nodeId;
-      renderBuilder(true);
+    tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {
+      session.currentNodeId = nodeId;
+      session.ended = false;
+      session.endLabel = "";
+      session.history = [];
+      setPage("cards");
     });
-    if (!reveal) return;
-    const selected = els.treeCanvas.querySelector(".tree-node.is-selected");
-    const scroll = document.getElementById("tree-scroll");
-    if (!selected || !scroll) return;
-    const left = selected.offsetLeft - (scroll.clientWidth - selected.offsetWidth) / 2;
-    const top = selected.offsetTop - 12;
-    scroll.scrollTo({ left: Math.max(0, left), top: Math.max(0, top) });
+    fitTree();
   }
 
-  function renderBuilder(reveal) {
-    const process = activeProcess();
-    ensureSelection(process);
-    els.processName.value = process ? process.name : "";
-    els.builderHint.textContent = process
-      ? process.isSample
-        ? "This is the included sample. Loop-backs return to an earlier decision."
-        : "Select a decision on the map, then edit its title, description, and options."
-      : "";
-    renderTreeOnly(reveal !== false);
-    renderEditor();
+  function fitTree() {
+    const canvas = els.treeCanvas;
+    const fit = els.treeFit;
+    const scroll = els.treeScroll;
+    if (!canvas || !fit || !scroll || page !== "tree") return;
+    canvas.style.transform = "none";
+    const width = canvas.offsetWidth || 1;
+    const height = canvas.offsetHeight || 1;
+    const availW = Math.max(scroll.clientWidth - 8, 1);
+    const availH = Math.max(scroll.clientHeight - 8, 1);
+    const scale = Math.min(availW / width, availH / height, 1);
+    canvas.style.transform = "scale(" + scale + ")";
+    fit.style.width = Math.ceil(width * scale) + "px";
+    fit.style.height = Math.ceil(height * scale) + "px";
   }
 
-  function renderPlayer() {
+  function renderProcessList() {
     const process = activeProcess();
-    if (!process) {
-      player.render(els.playerShell, null, session, {});
-      return;
-    }
-    if (!session || session.processId !== process.id) {
-      session = player.createSession(process);
-    }
-    player.render(els.playerShell, process, session, {
-      onChoose: function (optionId) {
-        player.choose(process, session, optionId);
-        renderPlayer();
-      },
-      onBack: function () {
-        player.back(session);
-        renderPlayer();
-      },
-      onRestart: function () {
-        player.restart(process, session);
-        renderPlayer();
-      },
-      onEdit: function () {
-        setView("builder");
-      },
-    });
+    els.menuProcessName.textContent = process ? process.name : "No process";
+    els.processList.innerHTML = state.processes
+      .map(function (item) {
+        return (
+          "<li><button type=\"button\" data-select-process=\"" +
+          tree.escapeHtml(item.id) +
+          '"' +
+          (item.id === state.activeProcessId ? ' class="is-active"' : "") +
+          ">" +
+          tree.escapeHtml(item.name) +
+          "</button></li>"
+        );
+      })
+      .join("");
+    els.deleteCardBtn.hidden = !process || Object.keys(process.nodes).length < 2;
   }
 
   function render() {
+    const process = activeProcess();
+    ensureSession(process);
     renderProcessList();
-    if (view === "builder") renderBuilder();
-    else renderPlayer();
+    document.querySelectorAll(".tab").forEach(function (button) {
+      button.classList.toggle("is-active", button.getAttribute("data-page") === page);
+    });
+    els.cardsPage.hidden = page !== "cards";
+    els.treePage.hidden = page !== "tree";
+    if (page === "cards") {
+      renderPath(process);
+      renderCard(process);
+    } else {
+      renderTree(process);
+    }
   }
 
-  function setView(next) {
-    view = next;
-    document.querySelectorAll(".view-btn").forEach(function (button) {
-      button.classList.toggle("is-active", button.getAttribute("data-view") === view);
-    });
-    els.builderView.hidden = view !== "builder";
-    els.playerView.hidden = view !== "player";
-    if (view === "player") {
-      const process = activeProcess();
-      if (process) session = player.createSession(process);
-      renderPlayer();
-    } else {
-      renderBuilder();
-    }
+  function setPage(next) {
+    page = next;
+    closeMenu();
+    render();
   }
 
   function selectProcess(processId) {
     state.activeProcessId = processId;
-    const process = activeProcess();
-    selectedNodeId = process ? process.startNodeId : null;
-    session = process ? player.createSession(process) : null;
+    session = createSession(activeProcess());
     persist();
-    els.sidebar.classList.remove("is-open");
+    closeMenu();
     render();
-  }
-
-  function addProcess() {
-    const process = store.createProcess("Untitled process");
-    state.processes.push(process);
-    selectProcess(process.id);
-    toast("Process created");
   }
 
   function download(filename, text) {
@@ -496,139 +617,131 @@
     URL.revokeObjectURL(url);
   }
 
-  document.getElementById("new-process-btn").addEventListener("click", addProcess);
-  document.getElementById("add-decision-btn").addEventListener("click", function () {
-    const process = activeProcess();
-    if (!process) return;
-    const node = store.createNode("New decision", "Describe what takes place here.");
-    process.nodes[node.id] = node;
-    selectedNodeId = node.id;
-    store.touch(process);
-    persist();
-    renderBuilder();
+  document.querySelectorAll(".tab").forEach(function (button) {
+    button.addEventListener("click", function () {
+      setPage(button.getAttribute("data-page"));
+    });
   });
-  document.getElementById("set-start-btn").addEventListener("click", function () {
-    const process = activeProcess();
-    if (!process || !selectedNodeId) return;
-    process.startNodeId = selectedNodeId;
-    store.touch(process);
-    persist();
-    renderBuilder();
-    toast("Start decision updated");
+
+  els.menuBtn.addEventListener("click", function (event) {
+    event.stopPropagation();
+    const open = els.menuPanel.hidden;
+    els.menuPanel.hidden = !open;
+    els.menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
   });
-  document.getElementById("delete-decision-btn").addEventListener("click", function () {
-    const process = activeProcess();
-    if (!process || !selectedNodeId) return;
-    if (Object.keys(process.nodes).length === 1) {
-      toast("A process needs at least one decision");
+
+  document.addEventListener("click", function (event) {
+    if (!els.menuPanel.hidden && !event.target.closest(".menu-wrap")) closeMenu();
+  });
+
+  els.path.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-path-index]");
+    if (!button) return;
+    const kind = button.getAttribute("data-path-kind");
+    const index = Number(button.getAttribute("data-path-index"));
+    if (kind === "option") {
+      goToHistory(index + 1);
       return;
     }
-    const node = process.nodes[selectedNodeId];
+    goToHistory(index);
+  });
+
+  els.processList.addEventListener("click", function (event) {
+    const button = event.target.closest("[data-select-process]");
+    if (!button) return;
+    selectProcess(button.getAttribute("data-select-process"));
+  });
+
+  document.getElementById("new-process-btn").addEventListener("click", function () {
+    const process = store.createProcess("Untitled process");
+    state.processes.push(process);
+    selectProcess(process.id);
+    toast("Process created");
+  });
+
+  document.getElementById("rename-process-btn").addEventListener("click", function () {
+    const process = activeProcess();
+    if (!process) return;
+    closeMenu();
+    promptText("Rename process", "Process name", process.name, function (name) {
+      process.name = name;
+      store.touch(process);
+      persist();
+      render();
+    });
+  });
+
+  document.getElementById("duplicate-process-btn").addEventListener("click", function () {
+    const process = activeProcess();
+    if (!process) return;
+    const copy = store.remapProcess(process, process.name + " copy");
+    state.processes.push(copy);
+    selectProcess(copy.id);
+    toast("Process duplicated");
+  });
+
+  document.getElementById("delete-process-btn").addEventListener("click", function () {
+    const process = activeProcess();
+    if (!process) return;
+    closeMenu();
+    confirmAction("Delete process", 'Delete "' + process.name + '"?', "Delete", function () {
+      state.processes = state.processes.filter(function (item) {
+        return item.id !== process.id;
+      });
+      if (!state.processes.length) {
+        state.processes.push(store.createProcess("Untitled process"));
+      }
+      selectProcess(state.processes[0].id);
+      toast("Process deleted");
+    });
+  });
+
+  document.getElementById("delete-card-btn").addEventListener("click", function () {
+    const process = activeProcess();
+    const node = currentNode(process);
+    if (!process || !node) return;
+    if (Object.keys(process.nodes).length === 1) {
+      toast("A process needs at least one card");
+      return;
+    }
+    closeMenu();
     confirmAction(
-      "Delete decision",
+      "Delete card",
       'Delete "' + node.title + '"? Options that pointed here will end the process.',
       "Delete",
       function () {
         Object.keys(process.nodes).forEach(function (id) {
           process.nodes[id].options.forEach(function (option) {
-            if (option.targetNodeId === selectedNodeId) option.targetNodeId = null;
+            if (option.targetNodeId === node.id) option.targetNodeId = null;
           });
         });
-        delete process.nodes[selectedNodeId];
-        if (process.startNodeId === selectedNodeId) {
+        delete process.nodes[node.id];
+        if (process.startNodeId === node.id) {
           process.startNodeId = Object.keys(process.nodes)[0];
         }
-        selectedNodeId = process.startNodeId;
-        store.touch(process);
-        persist();
-        renderBuilder();
-      }
-    );
-  });
-
-  document.querySelectorAll(".view-btn").forEach(function (button) {
-    button.addEventListener("click", function () {
-      setView(button.getAttribute("data-view"));
-    });
-  });
-
-  els.processName.addEventListener("change", function () {
-    const process = activeProcess();
-    if (!process) return;
-    const name = els.processName.value.trim();
-    if (!name) {
-      els.processName.value = process.name;
-      return;
-    }
-    process.name = name;
-    store.touch(process);
-    persist();
-    renderProcessList();
-  });
-
-  els.processList.addEventListener("click", function (event) {
-    const selectBtn = event.target.closest("[data-select-process]");
-    const renameBtn = event.target.closest("[data-rename-process]");
-    const duplicateBtn = event.target.closest("[data-duplicate-process]");
-    const deleteBtn = event.target.closest("[data-delete-process]");
-    const selectId = selectBtn && selectBtn.getAttribute("data-select-process");
-    const renameId = renameBtn && renameBtn.getAttribute("data-rename-process");
-    const duplicateId = duplicateBtn && duplicateBtn.getAttribute("data-duplicate-process");
-    const deleteId = deleteBtn && deleteBtn.getAttribute("data-delete-process");
-    if (selectId) selectProcess(selectId);
-    if (renameId) {
-      const process = state.processes.find(function (item) {
-        return item.id === renameId;
-      });
-      if (!process) return;
-      promptText("Rename process", "Process name", process.name, function (name) {
-        process.name = name;
+        session = createSession(process);
         store.touch(process);
         persist();
         render();
-      });
-    }
-    if (duplicateId) {
-      const process = state.processes.find(function (item) {
-        return item.id === duplicateId;
-      });
-      if (!process) return;
-      const copy = store.remapProcess(process, process.name + " copy");
-      state.processes.push(copy);
-      selectProcess(copy.id);
-      toast("Process duplicated");
-    }
-    if (deleteId) {
-      const process = state.processes.find(function (item) {
-        return item.id === deleteId;
-      });
-      if (!process) return;
-      confirmAction("Delete process", 'Delete "' + process.name + '"?', "Delete", function () {
-        state.processes = state.processes.filter(function (item) {
-          return item.id !== deleteId;
-        });
-        if (!state.processes.length) {
-          state.processes.push(store.createProcess("Untitled process"));
-        }
-        if (state.activeProcessId === deleteId) {
-          state.activeProcessId = state.processes[0].id;
-        }
-        persist();
-        selectProcess(state.activeProcessId);
-        toast("Process deleted");
-      });
-    }
+      }
+    );
   });
 
   document.getElementById("export-btn").addEventListener("click", function () {
     const process = activeProcess();
     if (!process) return;
-    const slug = process.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "process";
+    const slug =
+      process.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "process";
     download(slug + ".json", JSON.stringify(store.exportPayload(process), null, 2));
+    closeMenu();
     toast("Process exported");
   });
 
   document.getElementById("import-btn").addEventListener("click", function () {
+    closeMenu();
     els.importFile.click();
   });
 
@@ -640,7 +753,11 @@
     reader.onload = function () {
       try {
         const imported = store.importPayload(String(reader.result || ""));
-        if (state.processes.some(function (process) { return process.name === imported.name; })) {
+        if (
+          state.processes.some(function (process) {
+            return process.name === imported.name;
+          })
+        ) {
           imported.name = imported.name + " (imported)";
         }
         state.processes.push(imported);
@@ -653,29 +770,19 @@
     reader.readAsText(file);
   });
 
-  els.sidebarToggle.addEventListener("click", function () {
-    els.sidebar.classList.toggle("is-open");
-  });
-
   els.modalBackdrop.addEventListener("click", function (event) {
     if (event.target === els.modalBackdrop) closeModal();
   });
 
   document.addEventListener("keydown", function (event) {
-    if (view !== "player") return;
-    if (event.key === "Backspace" && session) {
-      event.preventDefault();
-      player.back(session);
-      renderPlayer();
-      return;
+    if (event.key === "Escape") {
+      closeModal();
+      closeMenu();
     }
-    const number = Number(event.key);
-    if (!session || session.ended || !number) return;
-    const process = activeProcess();
-    const node = process && process.nodes[session.currentNodeId];
-    if (!node || !node.options[number - 1]) return;
-    player.choose(process, session, node.options[number - 1].id);
-    renderPlayer();
+  });
+
+  window.addEventListener("resize", function () {
+    if (page === "tree") fitTree();
   });
 
   persist();

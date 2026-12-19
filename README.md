@@ -1,18 +1,18 @@
 # Decision Tree
 
-Interactive decision-tree builder and player for guided scripts. Create a process, add decisions with titles, descriptions, and multiple-choice options, then walk through the process one decision at a time.
+A static decision-tree app for walking a process one card at a time. Each card is one decision: a title, a description of what takes place, and multiple-choice options.
 
-This is a static site. It runs from any folder of files and is meant to be hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
+This site is plain HTML, CSS, and JavaScript. It runs from any folder of files and is meant to be hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
 
 ## Features
 
-- Create, rename, duplicate, and delete processes
-- Edit each decision’s title, description, and options
-- Point an option at a new decision, an existing decision (including a loop back), or the end of the process
-- Visual process map with forward links and dashed loop-back links
-- Player with Back, Start over, and a breadcrumb of choices
-- Browser storage plus JSON export and import
-- Included sample process that demonstrates a loop-back
+- **Cards** page: one decision card, with a directory-style path of the branches taken
+- Edit a card’s title, description, and options in place
+- Choose an option to open the card it leads to
+- Add options that create a new card, or link an option to an existing earlier or later card
+- **Tree** page: the whole process from a larger view
+- Process switching, JSON export, and JSON import live in the Menu
+- Saved data uses the same `decision-tree-app-v1` browser storage and JSON format as before
 
 ## Run locally
 
