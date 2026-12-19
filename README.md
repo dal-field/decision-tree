@@ -9,7 +9,7 @@ This site is plain HTML, CSS, and JavaScript. It runs from any folder of files a
 - **Cards** page: one decision card, with a directory-style path of the branches taken
 - Edit a card’s title, description, and options in place
 - An option’s text becomes the title of the new card it leads to, and the two stay in sync
-- Choose an option with Go to open the card it leads to. Enter moves to the next option, or adds another option after the last one
+- Choose an option with the arrow button to open the card it leads to. Enter moves to the next option, or adds another option after the last one
 - Add options that create a new card, or link an option to an existing earlier or later card. A link to an existing card does not rename that card
 - **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
 - Process switching, JSON export, and JSON import live in the Menu
