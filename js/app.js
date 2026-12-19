@@ -1,12 +1,16 @@
 (function () {
   const store = window.DTStore;
   const tree = window.DTTree;
+  const auth = window.DTAuth;
 
-  const state = store.load();
+  let state = store.defaultState();
   let page = "cards";
   let session = createSession(activeProcess());
   let toastTimer = null;
   let destOptionId = null;
+  let saveTimer = null;
+  let saveChain = Promise.resolve();
+  let pendingEmail = "";
 
   const els = {
     cardsPage: document.getElementById("cards-page"),
@@ -27,6 +31,18 @@
     modalActions: document.getElementById("modal-actions"),
     importFile: document.getElementById("import-file"),
     deleteCardBtn: document.getElementById("delete-card-btn"),
+    app: document.getElementById("app"),
+    authScreen: document.getElementById("auth-screen"),
+    authMissing: document.getElementById("auth-missing"),
+    authEmailForm: document.getElementById("auth-email-form"),
+    authCodeForm: document.getElementById("auth-code-form"),
+    authEmail: document.getElementById("auth-email"),
+    authCode: document.getElementById("auth-code"),
+    authEmailError: document.getElementById("auth-email-error"),
+    authCodeError: document.getElementById("auth-code-error"),
+    authCodeCopy: document.getElementById("auth-code-copy"),
+    authEmailSubmit: document.getElementById("auth-email-submit"),
+    authCodeSubmit: document.getElementById("auth-code-submit"),
   };
 
   function activeProcess() {
@@ -38,7 +54,24 @@
   }
 
   function persist() {
-    store.save(state);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 300);
+  }
+
+  function flushSave() {
+    saveChain = saveChain
+      .then(function () {
+        return auth.putState(state);
+      })
+      .catch(function (err) {
+        if (err && err.status === 401) {
+          auth.clearSession();
+          showSignedOut();
+          return;
+        }
+        toast((err && err.message) || "Could not save");
+      });
+    return saveChain;
   }
 
   function createSession(process) {
@@ -807,6 +840,11 @@
     els.importFile.click();
   });
 
+  document.getElementById("sign-out-btn").addEventListener("click", function () {
+    closeMenu();
+    signOut();
+  });
+
   els.importFile.addEventListener("change", function () {
     const file = els.importFile.files && els.importFile.files[0];
     els.importFile.value = "";
@@ -847,6 +885,151 @@
     if (page === "tree") fitTree();
   });
 
-  persist();
-  render();
+  function setAuthError(el, message) {
+    if (!message) {
+      el.hidden = true;
+      el.textContent = "";
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+  }
+
+  function showAuth() {
+    els.app.hidden = true;
+    els.authScreen.hidden = false;
+  }
+
+  function showApp() {
+    els.authScreen.hidden = true;
+    els.app.hidden = false;
+    persist();
+    render();
+  }
+
+  function showEmailStep() {
+    els.authMissing.hidden = true;
+    els.authEmailForm.hidden = false;
+    els.authCodeForm.hidden = true;
+    setAuthError(els.authEmailError, "");
+    setAuthError(els.authCodeError, "");
+    els.authEmail.focus();
+  }
+
+  function showCodeStep(email) {
+    pendingEmail = email;
+    els.authMissing.hidden = true;
+    els.authEmailForm.hidden = true;
+    els.authCodeForm.hidden = false;
+    els.authCodeCopy.textContent = "Enter the code sent to " + email + ".";
+    els.authCode.value = "";
+    setAuthError(els.authCodeError, "");
+    els.authCode.focus();
+  }
+
+  function showMissingConfig() {
+    els.authMissing.hidden = false;
+    els.authEmailForm.hidden = true;
+    els.authCodeForm.hidden = true;
+  }
+
+  function showSignedOut() {
+    state = store.defaultState();
+    session = createSession(null);
+    page = "cards";
+    showAuth();
+    if (!auth.apiBase()) showMissingConfig();
+    else showEmailStep();
+  }
+
+  async function loadAccountState() {
+    let remote = await auth.getState();
+    if (!auth.localMigrated()) {
+      const local = store.hasLocalData() ? store.load() : { version: 1, processes: [] };
+      const result = await auth.migrate(local);
+      remote = result.state || remote;
+      auth.markLocalMigrated();
+    }
+    if (!remote.processes || !remote.processes.length) {
+      remote = store.defaultState();
+      await auth.putState(remote);
+    }
+    state = remote;
+    session = createSession(activeProcess());
+  }
+
+  async function enterApp() {
+    await loadAccountState();
+    showApp();
+  }
+
+  async function signOut() {
+    try {
+      await flushSave();
+    } catch (err) {
+      /* keep going so the person can still leave */
+    }
+    try {
+      await auth.signOut();
+    } catch (err) {
+      /* local sign-out still happens */
+    }
+    auth.clearSession();
+    showSignedOut();
+  }
+
+  els.authEmailForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const email = String(els.authEmail.value || "").trim();
+    setAuthError(els.authEmailError, "");
+    els.authEmailSubmit.disabled = true;
+    try {
+      await auth.requestCode(email);
+      showCodeStep(email);
+    } catch (err) {
+      setAuthError(els.authEmailError, (err && err.message) || "Could not send a code.");
+    }
+    els.authEmailSubmit.disabled = false;
+  });
+
+  els.authCodeForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    const code = String(els.authCode.value || "").trim();
+    setAuthError(els.authCodeError, "");
+    els.authCodeSubmit.disabled = true;
+    try {
+      const result = await auth.verify(pendingEmail, code);
+      auth.writeSession(result);
+      await enterApp();
+    } catch (err) {
+      setAuthError(els.authCodeError, (err && err.message) || "That code is not valid.");
+    }
+    els.authCodeSubmit.disabled = false;
+  });
+
+  document.getElementById("auth-back-btn").addEventListener("click", function () {
+    showEmailStep();
+  });
+
+  async function boot() {
+    showAuth();
+    if (!auth.apiBase()) {
+      showMissingConfig();
+      return;
+    }
+    const existing = auth.readSession();
+    if (!existing) {
+      showEmailStep();
+      return;
+    }
+    try {
+      await auth.session();
+      await enterApp();
+    } catch (err) {
+      auth.clearSession();
+      showEmailStep();
+    }
+  }
+
+  boot();
 })();

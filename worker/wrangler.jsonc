@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "decision-tree-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-19",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "EMAIL_FROM": "signin@littlefieldgames.com",
+    "EMAIL_FROM_NAME": "Decision Tree",
+    "ALLOWED_ORIGINS": "https://dal-field.github.io,http://localhost:8080,http://127.0.0.1:8080"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "decision-tree-db",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "allowed_sender_addresses": ["signin@littlefieldgames.com"]
+    }
+  ]
+}

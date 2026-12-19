@@ -2,34 +2,58 @@
 
 A static decision-tree app for walking a process one card at a time. Each card is one step: a title, a description of what takes place, and multiple-choice options.
 
-This site is plain HTML, CSS, and JavaScript. It runs from any folder of files and is meant to be hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
+The site is plain HTML, CSS, and JavaScript. It is hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
+
+Sign-in, accounts, and saved processes are handled by a separate Cloudflare Worker in `worker/`. The Worker uses a dedicated D1 database and sends one-time codes through Cloudflare Email Sending. Deploy notes are in [DEPLOY.md](DEPLOY.md).
 
 ## Features
 
+- Required email sign-in with a one-time code
+- Saved processes stay private to the signed-in account
 - **Cards** page: one step, with a directory-style path of the branches taken
 - Edit a card’s title, description, and options in place
 - An option’s text becomes the title of the new card it leads to, and the two stay in sync
 - Choose an option with the arrow button to open the card it leads to. Enter moves to the next option, or adds another option after the last one
 - Add options that create a new card, or link an option to an existing earlier or later card. A link to an existing card does not rename that card
 - **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
-- Process switching, JSON export, and JSON import live in the Menu
+- Process switching, JSON export, JSON import, and sign out live in the Menu
 - A new process starts with one empty card. Adding an option and following it opens the next card, titled with that option’s text
-- Saved data uses the same `decision-tree-app-v1` browser storage and JSON format as before. An untouched copy of the old sample process is cleared on load; processes you created or edited are kept
+- JSON export and import still use the same process format as before
+- Processes already saved in this browser under `decision-tree-app-v1` are left in place. After the first sign-in on that browser, they can be copied once into that account
+
+## API URL
+
+Set the Worker URL in `js/config.js`. Leave it empty until the Worker is deployed. If the URL is missing, the app shows that sign-in is not configured.
 
 ## Run locally
 
-From the repository root:
+Install and start the Worker:
+
+```bash
+cd worker
+npm install
+cp .dev.vars.example .dev.vars
+```
+
+Put a local `AUTH_PEPPER` value in `worker/.dev.vars`, then:
+
+```bash
+npx wrangler d1 migrations apply decision-tree-db --local
+npx wrangler dev --local --ip 127.0.0.1 --port 8787
+```
+
+In another terminal, from the repository root:
 
 ```bash
 python3 -m http.server 8080
 ```
 
-Then open [http://localhost:8080/](http://localhost:8080/).
+Then open [http://localhost:8080/](http://localhost:8080/). Local sign-in talks to `http://127.0.0.1:8787`. Wrangler simulates email and does not send real messages.
 
-No build step is required. Use relative paths only, so the same files work at the site root or under `/decision-tree/`.
+No frontend build step is required. Use relative paths only, so the same files work at the site root or under `/decision-tree/`.
 
 ## GitHub Pages
 
-Pushes to `main` run `.github/workflows/pages.yml`, which publishes the repository with GitHub Actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`).
+Pushes to `main` run `.github/workflows/pages.yml`, which publishes the frontend files with GitHub Actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`). Worker source is not published.
 
 In the repository settings, Pages should use **GitHub Actions** as the source.

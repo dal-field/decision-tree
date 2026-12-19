@@ -75,6 +75,14 @@
     return JSON.parse(JSON.stringify(value));
   }
 
+  function hasLocalData() {
+    try {
+      return Boolean(localStorage.getItem(STORAGE_KEY));
+    } catch (err) {
+      return false;
+    }
+  }
+
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -300,6 +308,8 @@
 
   global.DTStore = {
     STORAGE_KEY: STORAGE_KEY,
+    hasLocalData: hasLocalData,
+    defaultState: defaultState,
     uid: uid,
     createNode: createNode,
     createOption: createOption,

@@ -1,0 +1,13 @@
+{
+  "name": "decision-tree-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "migrate:local": "wrangler d1 migrations apply decision-tree-db --local",
+    "test": "node test/run-local.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}
