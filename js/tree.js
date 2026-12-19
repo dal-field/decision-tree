@@ -4,7 +4,7 @@
   const GAP_X = 48;
   const GAP_Y = 88;
   const PAD_X = 72;
-  const PAD_Y = 28;
+  const PAD_Y = 46;
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -201,12 +201,23 @@
         node.options.length > 3
           ? "<p>+" + (node.options.length - 3) + " more</p>"
           : "";
-      button.innerHTML =
-        '<div class="node-flags">' +
-        (id === process.startNodeId ? '<span class="flag">Start</span>' : "") +
+      if (id === process.startNodeId) {
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "flag start-badge";
+        badge.textContent = "Start";
+        badge.style.left = pos.x + "px";
+        badge.style.top = pos.y - 36 + "px";
+        badge.addEventListener("click", function () {
+          onSelect(id);
+        });
+        container.appendChild(badge);
+      }
+      const flags =
         (hasLoop ? '<span class="flag loop">Loop</span>' : "") +
-        (layout.unreachable.indexOf(id) !== -1 ? '<span class="flag">Unlinked</span>' : "") +
-        "</div>" +
+        (layout.unreachable.indexOf(id) !== -1 ? '<span class="flag">Unlinked</span>' : "");
+      button.innerHTML =
+        (flags ? '<div class="node-flags">' + flags + "</div>" : "") +
         "<h3>" +
         escapeHtml(node.title || "Title") +
         "</h3>" +
