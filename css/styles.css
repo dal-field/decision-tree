@@ -445,6 +445,14 @@ button {
   color: #333;
 }
 
+.flag.start-badge {
+  position: absolute;
+  border: 0;
+  font-size: 0.82rem;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
 .flag.loop {
   background: #f4efe6;
   color: #8a5a12;
