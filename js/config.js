@@ -2,7 +2,7 @@
   // Set apiBaseUrl to the deployed Worker URL after the Worker exists.
   // Leave it empty until then. The app will not pretend sign-in works.
   // Example: "https://decision-tree-api.<your-subdomain>.workers.dev"
-  const configured = "";
+  const configured = "https://decision-tree-api.littlefield-contact.workers.dev";
 
   function resolveApiBaseUrl() {
     if (configured) return configured.replace(/\/+$/, "");
