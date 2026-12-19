@@ -335,9 +335,9 @@
             '" placeholder="Option" aria-label="Option" />' +
             '<button type="button" class="option-go" data-choose="' +
             tree.escapeHtml(option.id) +
-            '" aria-label="Choose ' +
-            tree.escapeHtml(option.label) +
-            '">Go</button>' +
+            '" aria-label="Open ' +
+            tree.escapeHtml(option.label || "option") +
+            '">→</button>' +
             '<button type="button" class="option-link" data-link="' +
             tree.escapeHtml(option.id) +
             '" aria-label="Where this option leads">Link</button>' +

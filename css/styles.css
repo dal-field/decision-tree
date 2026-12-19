@@ -311,7 +311,10 @@ button {
 
 .option-go {
   color: var(--ink);
+  font-size: 1.15rem;
+  line-height: 1;
   font-weight: 650;
+  min-width: 36px;
 }
 
 .option-go:hover,
@@ -563,24 +566,24 @@ button {
   }
 
   .option-label {
-    grid-column: 1 / -1;
+    grid-column: 1;
     grid-row: 1;
     padding-bottom: 2px;
   }
 
   .option-go {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 1;
   }
 
   .option-link {
     grid-column: 3;
-    grid-row: 2;
+    grid-row: 1;
   }
 
   .option-remove {
     grid-column: 4;
-    grid-row: 2;
+    grid-row: 1;
   }
 
   .option-go,
