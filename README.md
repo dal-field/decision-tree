@@ -4,7 +4,7 @@ A static decision-tree app for walking a process one card at a time. Each card i
 
 The site is plain HTML, CSS, and JavaScript. It is hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
 
-Sign-in, accounts, and saved processes are handled by a separate Cloudflare Worker in `worker/`. The Worker uses a dedicated D1 database and sends one-time codes through Cloudflare Email Sending. Deploy notes are in [DEPLOY.md](DEPLOY.md).
+Sign-in, accounts, and saved processes are handled by a separate Cloudflare Worker in `worker/`. The Worker uses a dedicated D1 database and sends one-time codes from Decision Tree <signin@litflow.io> through Resend, using the `RESEND_API_KEY` secret. `litflow.io` is verified for sending in Resend. Deploy notes are in [DEPLOY.md](DEPLOY.md).
 
 ## Features
 
@@ -48,7 +48,7 @@ In another terminal, from the repository root:
 python3 -m http.server 8080
 ```
 
-Then open [http://localhost:8080/](http://localhost:8080/). Local sign-in talks to `http://127.0.0.1:8787`. Wrangler simulates email and does not send real messages.
+Then open [http://localhost:8080/](http://localhost:8080/). Local sign-in talks to `http://127.0.0.1:8787`. Codes are sent from Decision Tree <signin@litflow.io> through Resend when `RESEND_API_KEY` is set in `worker/.dev.vars`.
 
 No frontend build step is required. Use relative paths only, so the same files work at the site root or under `/decision-tree/`.
 

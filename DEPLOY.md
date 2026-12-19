@@ -13,13 +13,13 @@ These steps create Cloudflare resources. They are for the person deploying later
 | D1 database | `decision-tree-db` | Accounts, hashed codes, hashed sessions, per-account processes |
 | Worker | `decision-tree-api` | Sign-in and saved-process API |
 | Worker binding | `DB` | Connects the Worker to `decision-tree-db` |
-| Email binding | `EMAIL` | Sends one-time codes through Cloudflare Email Sending |
 | Secret | `AUTH_PEPPER` | HMAC key for hashing codes and session tokens |
-| Var | `EMAIL_FROM` | `signin@littlefieldgames.com` |
+| Secret | `RESEND_API_KEY` | Resend API key used to send one-time codes |
+| Var | `EMAIL_FROM` | `signin@litflow.io` |
 | Var | `EMAIL_FROM_NAME` | `Decision Tree` |
 | Var | `ALLOWED_ORIGINS` | `https://dal-field.github.io` plus any local preview origins you need |
 
-Email Sending is already enabled on `littlefieldgames.com`. The Worker sends from `signin@littlefieldgames.com`. The daily quota is 200 emails; the Worker also caps sign-in emails at 180 per UTC day.
+`litflow.io` is verified for sending in Resend. The Worker sends codes from Decision Tree <signin@litflow.io> through Resend, using the `RESEND_API_KEY` secret. The Worker also caps sign-in emails at 180 per UTC day.
 
 ## 1. Create the D1 database
 
@@ -38,13 +38,14 @@ Copy the returned `database_id` into `worker/wrangler.jsonc`, replacing the plac
 npx wrangler d1 migrations apply decision-tree-db --remote
 ```
 
-## 3. Set the hashing secret
+## 3. Set the hashing secret and Resend API key
 
 ```bash
 npx wrangler secret put AUTH_PEPPER
+npx wrangler secret put RESEND_API_KEY
 ```
 
-Use a long random value. Do not commit it.
+Use a long random value for `AUTH_PEPPER`. Put the Resend API key in `RESEND_API_KEY`. Do not commit either secret.
 
 ## 4. Deploy the Worker
 
@@ -57,9 +58,9 @@ Note the `https://decision-tree-api.<your-subdomain>.workers.dev` URL from the d
 Confirm the Worker has:
 
 - D1 binding `DB` → `decision-tree-db`
-- Email binding `EMAIL`, allowed sender `signin@littlefieldgames.com`
-- Secret `AUTH_PEPPER`
+- Secrets `AUTH_PEPPER` and `RESEND_API_KEY`
 - Vars `EMAIL_FROM`, `EMAIL_FROM_NAME`, `ALLOWED_ORIGINS`
+- Codes are sent from Decision Tree <signin@litflow.io> through Resend
 
 ## 5. Point the GitHub Pages app at the Worker
 
@@ -82,4 +83,4 @@ cp .dev.vars.example .dev.vars   # then put a local AUTH_PEPPER in .dev.vars
 npm test
 ```
 
-Local `wrangler dev` simulates email. It does not send real messages. Do not set `"remote": true` on the email binding unless you intend to send mail.
+Local `wrangler dev` sends codes through Resend when `RESEND_API_KEY` is set in `.dev.vars`. Do not commit that secret.
