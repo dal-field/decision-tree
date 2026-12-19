@@ -151,7 +151,7 @@
 
   function nodeTitle(process, nodeId) {
     const node = process.nodes[nodeId];
-    return node ? node.title || "Untitled decision" : "Missing card";
+    return node ? node.title || "Title" : "Missing card";
   }
 
   function destinationLabel(process, option) {
@@ -415,9 +415,9 @@
   }
 
   function addOption(process, node) {
-    const next = store.createNode("Next step", "Describe what takes place during this decision.");
+    const next = store.createNode("", "");
     process.nodes[next.id] = next;
-    node.options.push(store.createOption("New option", next.id));
+    node.options.push(store.createOption("", next.id));
     store.touch(process);
     persist();
     renderCard(process);
@@ -469,7 +469,7 @@
           '"' +
           (item.id === option.targetNodeId ? ' class="is-current"' : "") +
           ">" +
-          tree.escapeHtml(item.title || "Untitled decision") +
+          tree.escapeHtml(item.title || "Title") +
           (item.id === process.startNodeId ? " · start" : "") +
           (item.id === node.id ? " · this card" : "") +
           "</button>"
@@ -500,10 +500,7 @@
     const newBtn = els.modalBody.querySelector("[data-dest-new]");
     if (newBtn) {
       newBtn.addEventListener("click", function () {
-        const created = store.createNode(
-          option.label || "Next step",
-          "Describe what takes place during this decision."
-        );
+        const created = store.createNode("", "");
         process.nodes[created.id] = created;
         option.targetNodeId = created.id;
         store.touch(process);
@@ -524,9 +521,34 @@
     }
   }
 
+  function cardHasContent(node) {
+    if (!node) return false;
+    if (String(node.title || "").trim()) return true;
+    if (String(node.description || "").trim()) return true;
+    return Array.isArray(node.options) && node.options.length > 0;
+  }
+
+  function processHasCreatedCards(process) {
+    if (!process) return false;
+    return Object.keys(process.nodes).some(function (id) {
+      return cardHasContent(process.nodes[id]);
+    });
+  }
+
+  function clearTreeCanvas() {
+    els.treeCanvas.style.width = "";
+    els.treeCanvas.style.height = "";
+    els.treeCanvas.style.transform = "none";
+    if (els.treeFit) {
+      els.treeFit.style.width = "";
+      els.treeFit.style.height = "";
+    }
+  }
+
   function renderTree(process) {
-    if (!process) {
-      els.treeCanvas.innerHTML = '<div class="empty-state">No process selected.</div>';
+    if (!process || !processHasCreatedCards(process)) {
+      clearTreeCanvas();
+      els.treeCanvas.innerHTML = '<div class="empty-state tree-empty">No cards yet</div>';
       return;
     }
     tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {

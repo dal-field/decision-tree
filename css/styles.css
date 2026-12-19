@@ -457,6 +457,11 @@ button {
   text-align: center;
 }
 
+.tree-empty {
+  padding-top: 48px;
+  font-size: 0.9rem;
+}
+
 .toast {
   position: fixed;
   right: 16px;
