@@ -213,6 +213,26 @@
     return segments;
   }
 
+  function collapsePath(segments) {
+    const collapsed = [];
+    segments.forEach(function (segment) {
+      const previous = collapsed[collapsed.length - 1];
+      if (previous && segment.kind === "node" && previous.label === segment.label) {
+        if (segment.current) previous.current = true;
+        previous.historyIndex = segment.historyIndex;
+        previous.kind = segment.kind;
+        return;
+      }
+      collapsed.push({
+        kind: segment.kind,
+        label: segment.label,
+        historyIndex: segment.historyIndex,
+        current: segment.current,
+      });
+    });
+    return collapsed;
+  }
+
   function goToHistory(index) {
     const process = activeProcess();
     if (!process) return;
@@ -246,7 +266,7 @@
       els.path.innerHTML = "";
       return;
     }
-    const segments = pathSegments(process);
+    const segments = collapsePath(pathSegments(process));
     els.path.innerHTML =
       "<ol>" +
       segments
@@ -346,6 +366,7 @@
     const descriptionInput = document.getElementById("card-description");
     titleInput.addEventListener("input", function () {
       node.title = titleInput.value;
+      store.syncOptionFromTitle(process, node);
       store.touch(process);
       persist();
       renderPath(process);
@@ -367,13 +388,19 @@
         });
         if (!option) return;
         option.label = input.value;
+        store.syncTitleFromOption(process, option);
         store.touch(process);
         persist();
+        renderPath(process);
+        const dest = els.cardStage.querySelector(
+          '[data-option-row="' + option.id + '"] .option-dest'
+        );
+        if (dest) dest.textContent = "Leads to " + destinationLabel(process, option);
       });
       input.addEventListener("keydown", function (event) {
         if (event.key === "Enter") {
           event.preventDefault();
-          chooseOption(input.getAttribute("data-option-label"));
+          focusNextOption(input);
         }
       });
     });
@@ -392,9 +419,11 @@
 
     els.cardStage.querySelectorAll("[data-remove-option]").forEach(function (button) {
       button.addEventListener("click", function () {
+        const removedId = button.getAttribute("data-remove-option");
         node.options = node.options.filter(function (option) {
-          return option.id !== button.getAttribute("data-remove-option");
+          return option.id !== removedId;
         });
+        store.releaseTitle(process, removedId);
         store.touch(process);
         persist();
         renderCard(process);
@@ -415,9 +444,12 @@
   }
 
   function addOption(process, node) {
+    const option = store.createOption("", null);
     const next = store.createNode("", "");
     process.nodes[next.id] = next;
-    node.options.push(store.createOption("", next.id));
+    option.targetNodeId = next.id;
+    node.options.push(option);
+    store.claimTitle(process, option, next);
     store.touch(process);
     persist();
     renderCard(process);
@@ -427,6 +459,22 @@
       last.focus();
       last.select();
     }
+  }
+
+  function focusNextOption(currentInput) {
+    const inputs = Array.prototype.slice.call(
+      els.cardStage.querySelectorAll("[data-option-label]")
+    );
+    const index = inputs.indexOf(currentInput);
+    if (index >= 0 && index < inputs.length - 1) {
+      inputs[index + 1].focus();
+      inputs[index + 1].select();
+      return;
+    }
+    const process = activeProcess();
+    const node = currentNode(process);
+    if (!process || !node) return;
+    addOption(process, node);
   }
 
   function chooseOption(optionId) {
@@ -490,6 +538,7 @@
 
     els.modalBody.querySelectorAll("[data-dest-node]").forEach(function (button) {
       button.addEventListener("click", function () {
+        store.releaseTitle(process, option.id);
         option.targetNodeId = button.getAttribute("data-dest-node");
         store.touch(process);
         persist();
@@ -500,9 +549,11 @@
     const newBtn = els.modalBody.querySelector("[data-dest-new]");
     if (newBtn) {
       newBtn.addEventListener("click", function () {
-        const created = store.createNode("", "");
+        store.releaseTitle(process, option.id);
+        const created = store.createNode(option.label, "");
         process.nodes[created.id] = created;
         option.targetNodeId = created.id;
+        store.claimTitle(process, option, created);
         store.touch(process);
         persist();
         closeModal();
@@ -512,6 +563,7 @@
     const endBtn = els.modalBody.querySelector("[data-dest-end]");
     if (endBtn) {
       endBtn.addEventListener("click", function () {
+        store.releaseTitle(process, option.id);
         option.targetNodeId = null;
         store.touch(process);
         persist();
