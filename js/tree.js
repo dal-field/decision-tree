@@ -1,0 +1,209 @@
+(function (global) {
+  const NODE_W = 210;
+  const NODE_H = 176;
+  const GAP_X = 48;
+  const GAP_Y = 88;
+  const PAD_X = 72;
+  const PAD_Y = 28;
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function layoutProcess(process) {
+    const ranks = {};
+    const visited = {};
+    const queue = [];
+    const startId = process.startNodeId;
+    if (process.nodes[startId]) {
+      ranks[startId] = 0;
+      visited[startId] = true;
+      queue.push(startId);
+    }
+
+    while (queue.length) {
+      const id = queue.shift();
+      const node = process.nodes[id];
+      if (!node) continue;
+      node.options.forEach(function (option) {
+        const target = option.targetNodeId;
+        if (!target || !process.nodes[target] || visited[target]) return;
+        visited[target] = true;
+        ranks[target] = ranks[id] + 1;
+        queue.push(target);
+      });
+    }
+
+    const unreachable = Object.keys(process.nodes).filter(function (id) {
+      return ranks[id] == null;
+    });
+    let nextRank =
+      Object.keys(ranks).reduce(function (max, id) {
+        return Math.max(max, ranks[id]);
+      }, -1) + 1;
+    unreachable.forEach(function (id) {
+      ranks[id] = nextRank;
+    });
+    if (unreachable.length) nextRank += 1;
+
+    const rows = [];
+    Object.keys(ranks).forEach(function (id) {
+      const rank = ranks[id];
+      if (!rows[rank]) rows[rank] = [];
+      rows[rank].push(id);
+    });
+
+    const positions = {};
+    let maxCols = 1;
+    rows.forEach(function (row) {
+      if (row && row.length > maxCols) maxCols = row.length;
+    });
+    const width = PAD_X * 2 + maxCols * NODE_W + Math.max(maxCols - 1, 0) * GAP_X;
+    rows.forEach(function (row, rank) {
+      if (!row) return;
+      const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
+      const startX = Math.max(PAD_X, (width - rowWidth) / 2);
+      row.forEach(function (id, index) {
+        positions[id] = {
+          x: startX + index * (NODE_W + GAP_X),
+          y: PAD_Y + rank * (NODE_H + GAP_Y),
+          rank: rank,
+        };
+      });
+    });
+
+    const height = PAD_Y * 2 + Math.max(rows.length, 1) * NODE_H + Math.max(rows.length - 1, 0) * GAP_Y;
+    return { ranks: ranks, positions: positions, width: width, height: height, unreachable: unreachable };
+  }
+
+  function edgePath(from, to, loop) {
+    const x1 = from.x + NODE_W / 2;
+    const y1 = from.y + NODE_H;
+    const x2 = to.x + NODE_W / 2;
+    const y2 = to.y;
+    if (!loop) {
+      const mid = (y1 + y2) / 2;
+      return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
+    }
+    const side = from.x <= to.x ? -1 : 1;
+    const rail = side < 0 ? Math.min(from.x, to.x) - 28 : Math.max(from.x, to.x) + NODE_W + 28;
+    const startX = side < 0 ? from.x : from.x + NODE_W;
+    const endX = side < 0 ? to.x : to.x + NODE_W;
+    const startY = from.y + NODE_H / 2;
+    const endY = to.y + NODE_H / 2;
+    return (
+      "M " +
+      startX +
+      " " +
+      startY +
+      " C " +
+      rail +
+      " " +
+      startY +
+      ", " +
+      rail +
+      " " +
+      endY +
+      ", " +
+      endX +
+      " " +
+      endY
+    );
+  }
+
+  function render(container, process, selectedId, onSelect) {
+    const layout = layoutProcess(process);
+    container.style.width = layout.width + "px";
+    container.style.height = layout.height + "px";
+    container.innerHTML = "";
+
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "tree-svg");
+    svg.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
+    svg.innerHTML =
+      '<defs>' +
+      '<marker id="arrow-forward" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#234868"></path></marker>' +
+      '<marker id="arrow-loop" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#b45309"></path></marker>' +
+      "</defs>";
+
+    Object.keys(process.nodes).forEach(function (id) {
+      const node = process.nodes[id];
+      const from = layout.positions[id];
+      if (!from) return;
+      node.options.forEach(function (option) {
+        if (!option.targetNodeId || !layout.positions[option.targetNodeId]) return;
+        const to = layout.positions[option.targetNodeId];
+        const loop = layout.ranks[option.targetNodeId] <= layout.ranks[id];
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", edgePath(from, to, loop));
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", loop ? "#b45309" : "#234868");
+        path.setAttribute("stroke-width", loop ? "2.4" : "2");
+        if (loop) path.setAttribute("stroke-dasharray", "6 5");
+        path.setAttribute("marker-end", loop ? "url(#arrow-loop)" : "url(#arrow-forward)");
+        svg.appendChild(path);
+      });
+    });
+
+    container.appendChild(svg);
+
+    Object.keys(process.nodes).forEach(function (id) {
+      const node = process.nodes[id];
+      const pos = layout.positions[id];
+      if (!pos) return;
+      const hasLoop = node.options.some(function (option) {
+        return (
+          option.targetNodeId &&
+          layout.ranks[option.targetNodeId] != null &&
+          layout.ranks[option.targetNodeId] <= layout.ranks[id]
+        );
+      });
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className =
+        "tree-node" +
+        (id === selectedId ? " is-selected" : "") +
+        (id === process.startNodeId ? " is-start" : "");
+      button.style.left = pos.x + "px";
+      button.style.top = pos.y + "px";
+      button.style.height = NODE_H + "px";
+      const optionItems = node.options
+        .slice(0, 3)
+        .map(function (option) {
+          const suffix = option.targetNodeId ? "" : " · end";
+          return "<li>" + escapeHtml(option.label) + suffix + "</li>";
+        })
+        .join("");
+      const extra =
+        node.options.length > 3
+          ? "<p>+" + (node.options.length - 3) + " more</p>"
+          : "";
+      button.innerHTML =
+        '<div class="node-flags">' +
+        (id === process.startNodeId ? '<span class="flag">Start</span>' : "") +
+        (hasLoop ? '<span class="flag loop">Loop</span>' : "") +
+        (layout.unreachable.indexOf(id) !== -1 ? '<span class="flag">Unlinked</span>' : "") +
+        "</div>" +
+        "<h3>" +
+        escapeHtml(node.title) +
+        "</h3>" +
+        (node.options.length
+          ? "<ul>" + optionItems + "</ul>" + extra
+          : "<p>No options yet</p>");
+      button.addEventListener("click", function () {
+        onSelect(id);
+      });
+      container.appendChild(button);
+    });
+  }
+
+  global.DTTree = {
+    render: render,
+    layoutProcess: layoutProcess,
+    escapeHtml: escapeHtml,
+  };
+})(window);
