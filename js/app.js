@@ -328,22 +328,24 @@
             '<div class="option-row" data-option-row="' +
             tree.escapeHtml(option.id) +
             '">' +
+            '<div class="option-body">' +
             '<input class="option-label" type="text" maxlength="80" data-option-label="' +
             tree.escapeHtml(option.id) +
             '" value="' +
             tree.escapeHtml(option.label) +
             '" placeholder="Option" aria-label="Option" />' +
-            '<button type="button" class="option-go" data-choose="' +
-            tree.escapeHtml(option.id) +
-            '" aria-label="Open ' +
-            tree.escapeHtml(option.label || "option") +
-            '">→</button>' +
             '<button type="button" class="option-link" data-link="' +
             tree.escapeHtml(option.id) +
             '" aria-label="Where this option leads">Link</button>' +
             '<button type="button" class="option-remove" data-remove-option="' +
             tree.escapeHtml(option.id) +
             '" aria-label="Remove option">×</button>' +
+            "</div>" +
+            '<button type="button" class="option-go" data-choose="' +
+            tree.escapeHtml(option.id) +
+            '" aria-label="Open ' +
+            tree.escapeHtml(option.label || "option") +
+            '">→</button>' +
             "</div>"
           );
         })
