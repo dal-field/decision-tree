@@ -95,22 +95,32 @@ async function requestCode(request, env) {
   ]);
 
   try {
-    await env.EMAIL.send({
-      to: email,
-      from: {
-        email: env.EMAIL_FROM || "signin@littlefieldgames.com",
-        name: env.EMAIL_FROM_NAME || "Decision Tree",
+    const fromEmail = env.EMAIL_FROM || "signin@litflow.io";
+    const fromName = env.EMAIL_FROM_NAME || "Decision Tree";
+    const sent = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + env.RESEND_API_KEY,
+        "Content-Type": "application/json",
       },
-      subject: "Your Decision Tree sign-in code",
-      text:
-        "Your Decision Tree sign-in code is " +
-        code +
-        ".\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.",
-      html:
-        "<p>Your Decision Tree sign-in code is <strong>" +
-        code +
-        "</strong>.</p><p>It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p>",
+      body: JSON.stringify({
+        from: fromName + " <" + fromEmail + ">",
+        to: [email],
+        subject: "Your Decision Tree sign-in code",
+        text:
+          "Your Decision Tree sign-in code is " +
+          code +
+          ".\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.",
+        html:
+          "<p>Your Decision Tree sign-in code is <strong>" +
+          code +
+          "</strong>.</p><p>It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p>",
+      }),
     });
+    if (!sent.ok) {
+      const detail = await sent.text();
+      throw new Error("Resend send failed (" + sent.status + "): " + detail.slice(0, 300));
+    }
   } catch (error) {
     console.error(
       JSON.stringify({

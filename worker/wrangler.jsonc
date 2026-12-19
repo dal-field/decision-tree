@@ -11,7 +11,7 @@
     }
   },
   "vars": {
-    "EMAIL_FROM": "signin@littlefieldgames.com",
+    "EMAIL_FROM": "signin@litflow.io",
     "EMAIL_FROM_NAME": "Decision Tree",
     "ALLOWED_ORIGINS": "https://dal-field.github.io,http://localhost:8080,http://127.0.0.1:8080"
   },
@@ -21,12 +21,6 @@
       "database_name": "decision-tree-db",
       "database_id": "00000000-0000-4000-8000-000000000001",
       "migrations_dir": "migrations"
-    }
-  ],
-  "send_email": [
-    {
-      "name": "EMAIL",
-      "allowed_sender_addresses": ["signin@littlefieldgames.com"]
     }
   ]
 }
