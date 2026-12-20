@@ -99,7 +99,12 @@
     return { ranks: ranks, positions: positions, width: width, height: height, unreachable: unreachable };
   }
 
-  const ARROW_APPROACH = 18;
+  const FORWARD_ARROW = 16;
+  const LOOP_ARROW = 19;
+  const ARROW_STRAIGHT = 14;
+  const LOOP_RAIL = 56;
+  const LOOP_DASH = 6;
+  const LOOP_GAP = 5;
 
   function edgePath(from, to, loop) {
     const fromW = from.w || NODE_W;
@@ -111,23 +116,28 @@
     const x2 = to.x + toW / 2;
     const y2 = to.y;
     if (!loop) {
-      const gap = y2 - y1;
-      const stub = Math.max(0, Math.min(ARROW_APPROACH, gap - 8));
-      const approachY = y2 - stub;
+      const backY = y2 - FORWARD_ARROW;
+      const gap = backY - y1;
+      const straight = Math.max(0, Math.min(ARROW_STRAIGHT, gap - 8));
+      const approachY = backY - straight;
       const mid = (y1 + approachY) / 2;
       const curve =
         "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + approachY;
-      return stub ? curve + " L " + x2 + " " + y2 : curve;
+      return curve + " L " + x2 + " " + backY;
     }
     const side = from.x <= to.x ? -1 : 1;
-    const rail = side < 0 ? Math.min(from.x, to.x) - 28 : Math.max(from.x, to.x) + Math.max(fromW, toW) + 28;
+    const rail =
+      side < 0
+        ? Math.min(from.x, to.x) - LOOP_RAIL
+        : Math.max(from.x, to.x) + Math.max(fromW, toW) + LOOP_RAIL;
     const startX = side < 0 ? from.x : from.x + fromW;
-    const endX = side < 0 ? to.x : to.x + toW;
+    const tipX = side < 0 ? to.x : to.x + toW;
+    const backX = side < 0 ? tipX - LOOP_ARROW : tipX + LOOP_ARROW;
     const startY = from.y + fromH / 2;
     const endY = to.y + toH / 2;
-    const span = Math.abs(endX - rail);
-    const stub = Math.max(0, Math.min(ARROW_APPROACH, span - 8));
-    const approachX = side < 0 ? endX - stub : endX + stub;
+    const span = Math.abs(backX - rail);
+    const straight = Math.max(0, Math.min(ARROW_STRAIGHT, span - 8));
+    const approachX = side < 0 ? backX - straight : backX + straight;
     const curve =
       "M " +
       startX +
@@ -145,7 +155,16 @@
       approachX +
       " " +
       endY;
-    return stub ? curve + " L " + endX + " " + endY : curve;
+    return curve + " L " + backX + " " + endY;
+  }
+
+  function alignLoopDash(path) {
+    if (!path || !path.getAttribute("stroke-dasharray")) return;
+    const length = path.getTotalLength();
+    const period = LOOP_DASH + LOOP_GAP;
+    const endPos = LOOP_DASH - 0.05;
+    const offset = (endPos - (length % period) + period) % period;
+    path.setAttribute("stroke-dashoffset", String(offset));
   }
 
   function render(container, process, selectedId, onSelect) {
@@ -159,8 +178,16 @@
     svg.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
     svg.innerHTML =
       '<defs>' +
-      '<marker id="arrow-forward" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#444"></path></marker>' +
-      '<marker id="arrow-loop" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a5a12"></path></marker>' +
+      '<marker id="arrow-forward" markerUnits="userSpaceOnUse" markerWidth="' +
+      FORWARD_ARROW +
+      '" markerHeight="' +
+      FORWARD_ARROW +
+      '" refX="0" refY="4" orient="auto" viewBox="0 0 8 8"><path d="M0,0 L8,4 L0,8 z" fill="#444"></path></marker>' +
+      '<marker id="arrow-loop" markerUnits="userSpaceOnUse" markerWidth="' +
+      LOOP_ARROW +
+      '" markerHeight="' +
+      LOOP_ARROW +
+      '" refX="0" refY="4" orient="auto" viewBox="0 0 8 8"><path d="M0,0 L8,4 L0,8 z" fill="#8a5a12"></path></marker>' +
       "</defs>";
 
     Object.keys(process.nodes).forEach(function (id) {
@@ -178,9 +205,10 @@
         path.setAttribute("fill", "none");
         path.setAttribute("stroke", loop ? "#8a5a12" : "#444");
         path.setAttribute("stroke-width", loop ? "2.4" : "2");
-        if (loop) path.setAttribute("stroke-dasharray", "6 5");
+        if (loop) path.setAttribute("stroke-dasharray", LOOP_DASH + " " + LOOP_GAP);
         path.setAttribute("marker-end", loop ? "url(#arrow-loop)" : "url(#arrow-forward)");
         svg.appendChild(path);
+        if (loop) alignLoopDash(path);
       });
     });
 
@@ -252,6 +280,7 @@
     render: render,
     layoutProcess: layoutProcess,
     edgePath: edgePath,
+    alignLoopDash: alignLoopDash,
     escapeHtml: escapeHtml,
     NODE_W: NODE_W,
     NODE_H: NODE_H,

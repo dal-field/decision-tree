@@ -1634,6 +1634,7 @@
       const to = toId === pinch.focusId ? focusLayout : { x: toPos.x, y: toPos.y, w: tree.NODE_W, h: tree.NODE_H };
       const loop = layout.ranks[toId] <= layout.ranks[fromId];
       path.setAttribute("d", tree.edgePath(from, to, loop));
+      if (loop && tree.alignLoopDash) tree.alignLoopDash(path);
     });
   }
 
