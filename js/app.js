@@ -2136,6 +2136,10 @@
       fromPage: page,
       fitScale: fitCamera.scale,
     };
+    // A pinch must own the gesture. Tree pan keeps the pre-pinch camera and the
+    // finger-down point, so leaving it active makes the next move jump the view.
+    cancelTreePan();
+    suppressTreeClick = true;
     showPinchOverlay(process, focusId, cardClone);
     paintPinch();
     return true;
@@ -2306,10 +2310,26 @@
     wheelTimer = setTimeout(finishPinch, 140);
   }
 
+  function cancelTreePan() {
+    if (!treePan) {
+      if (els.treeScroll) els.treeScroll.classList.remove("is-panning");
+      return;
+    }
+    treePan = null;
+    if (els.treeScroll) els.treeScroll.classList.remove("is-panning");
+    window.removeEventListener("pointermove", onTreePointerMove);
+    window.removeEventListener("pointerup", onTreePointerUp);
+    window.removeEventListener("pointercancel", onTreePointerUp);
+  }
+
   function onTreePointerDown(event) {
     if (page !== "tree" || pinch) return;
-    suppressTreeClick = false;
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    // Extra fingers belong to pinch zoom, not pan. Taking over pan here stores
+    // the camera from before the pinch and later applies the whole finger travel.
+    if (treePan && event.pointerId !== treePan.id) return;
+    if (treePan) cancelTreePan();
+    suppressTreeClick = false;
     treePan = {
       id: event.pointerId,
       x: event.clientX,
@@ -2325,7 +2345,7 @@
   }
 
   function onTreePointerMove(event) {
-    if (!treePan || event.pointerId !== treePan.id) return;
+    if (pinch || !treePan || event.pointerId !== treePan.id) return;
     const dx = event.clientX - treePan.x;
     const dy = event.clientY - treePan.y;
     if (!treePan.moved && Math.hypot(dx, dy) < 6) return;
@@ -2343,16 +2363,12 @@
     if (!treePan || event.pointerId !== treePan.id) return;
     const hit = treePan.hit;
     const moved = treePan.moved;
-    treePan = null;
-    els.treeScroll.classList.remove("is-panning");
+    cancelTreePan();
     if (moved) suppressTreeClick = true;
     else if (hit) {
       hit.click();
       suppressTreeClick = true;
     }
-    window.removeEventListener("pointermove", onTreePointerMove);
-    window.removeEventListener("pointerup", onTreePointerUp);
-    window.removeEventListener("pointercancel", onTreePointerUp);
   }
 
   function onTreeClickCapture(event) {
