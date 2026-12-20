@@ -206,7 +206,7 @@
 
   function nodeTitle(process, nodeId) {
     const node = process.nodes[nodeId];
-    return node ? node.title || "Title" : "Missing card";
+    return node ? node.title || "Title" : "Missing step";
   }
 
   function pathSegments(process) {
@@ -979,7 +979,7 @@
 
     const node = currentNode(process);
     if (!node) {
-      els.cardStage.innerHTML = '<div class="empty-state">This process has no start card.</div>';
+      els.cardStage.innerHTML = '<div class="empty-state">This process has no start step.</div>';
       return;
     }
 
@@ -1181,7 +1181,7 @@
           ">" +
           tree.escapeHtml(item.title || "Title") +
           (item.id === process.startNodeId ? " · start" : "") +
-          (item.id === node.id ? " · this card" : "") +
+          (item.id === node.id ? " · this step" : "") +
           "</button>"
         );
       })
@@ -1189,7 +1189,7 @@
     openModal(
       "Where this option leads",
       '<div class="dest-list">' +
-        '<button type="button" data-dest-new="1">A new card</button>' +
+        '<button type="button" data-dest-new="1">A new step</button>' +
         buttons +
         '<button type="button" data-dest-end="1"' +
         (!option.targetNodeId ? ' class="is-current"' : "") +
@@ -1261,7 +1261,7 @@
   function renderTree(process) {
     if (!process || !processHasCreatedCards(process)) {
       clearTreeCanvas();
-      els.treeCanvas.innerHTML = '<div class="empty-state tree-empty">No cards yet</div>';
+      els.treeCanvas.innerHTML = '<div class="empty-state tree-empty">No steps yet</div>';
       return;
     }
     tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {
@@ -2257,12 +2257,12 @@
     const node = currentNode(process);
     if (!process || !node) return;
     if (Object.keys(process.nodes).length === 1) {
-      toast("A process needs at least one card");
+      toast("A process needs at least one step");
       return;
     }
     closeMenu();
     confirmAction(
-      "Delete card",
+      "Delete step",
       'Delete "' + node.title + '"? Options that pointed here will end the process.',
       "Delete",
       function () {
