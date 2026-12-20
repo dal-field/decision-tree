@@ -18,10 +18,12 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Moving between steps lifts away from the current card, travels over the path, and lands on the next card. The back arrow and the directory path use the same motion
 - On the Cards page, pinching out zooms from the current step into the Tree page. Pinching in on the Tree page zooms back to a step
 - On the Tree page, tapping a step opens that card and restores the page zoom after a pinch-zoom
-- Add options that create a new card, or link an option to an existing earlier or later card. A link to an existing card does not rename that card
+- Add options that create a new step, or link an option to an existing earlier or later step. A link to an existing step does not rename that step
+- If an option already leads to its own next step, linking that option keeps the next step in place. The next step then continues to the chosen step, including when that continuation is a loop
 - **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
 - Process switching, JSON export, JSON import, and sign out live in the Menu
-- A new process starts with one empty card. Adding an option and following it opens the next card, titled with that option’s text
+- A new process starts with one empty step. Adding an option and following it opens the next step, titled with that option’s text
+- Processes saved in the older link shape, where an option jumped past its own next step and left that step unlinked, are reconnected when the process is loaded
 - JSON export and import still use the same process format as before
 - Processes already saved in this browser under `decision-tree-app-v1` are left in place. After the first sign-in on that browser, they can be copied once into that account
 
