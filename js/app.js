@@ -1177,7 +1177,7 @@
           '<button type="button" data-dest-node="' +
           tree.escapeHtml(item.id) +
           '"' +
-          (item.id === option.targetNodeId ? ' class="is-current"' : "") +
+          (item.id === store.linkDestinationId(process, option) ? ' class="is-current"' : "") +
           ">" +
           tree.escapeHtml(item.title || "Title") +
           (item.id === process.startNodeId ? " · start" : "") +
@@ -1200,8 +1200,7 @@
 
     els.modalBody.querySelectorAll("[data-dest-node]").forEach(function (button) {
       button.addEventListener("click", function () {
-        store.releaseTitle(process, option.id);
-        option.targetNodeId = button.getAttribute("data-dest-node");
+        store.linkOptionToNode(process, option, button.getAttribute("data-dest-node"));
         store.touch(process);
         persist();
         closeModal();
@@ -1635,6 +1634,7 @@
       const to = toId === pinch.focusId ? focusLayout : { x: toPos.x, y: toPos.y, w: tree.NODE_W, h: tree.NODE_H };
       const loop = layout.ranks[toId] <= layout.ranks[fromId];
       path.setAttribute("d", tree.edgePath(from, to, loop));
+      if (loop && tree.alignLoopDash) tree.alignLoopDash(path);
     });
   }
 
@@ -2429,6 +2429,17 @@
     if (!remote.processes || !remote.processes.length) {
       remote = store.defaultState();
       await auth.putState(remote);
+    }
+    remote.processes = remote.processes
+      .map(function (process) {
+        return store.normalizeProcess(process);
+      })
+      .filter(Boolean);
+    if (!remote.processes.length) {
+      remote = store.defaultState();
+    }
+    if (!remote.processes.some(function (process) { return process.id === remote.activeProcessId; })) {
+      remote.activeProcessId = remote.processes[0].id;
     }
     state = remote;
     session = createSession(activeProcess());

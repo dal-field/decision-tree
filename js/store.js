@@ -140,8 +140,7 @@
         }
       });
     });
-    assignTitleOwners({ startNodeId: startNodeId, nodes: nodes });
-    return {
+    const normalized = {
       id: process.id || uid("p"),
       name: String(process.name || "Untitled process"),
       isSample: Boolean(process.isSample),
@@ -149,6 +148,9 @@
       nodes: nodes,
       updatedAt: process.updatedAt || nowIso(),
     };
+    repairDetachedOptionSteps(normalized);
+    assignTitleOwners(normalized);
+    return normalized;
   }
 
   function findOption(process, optionId) {
@@ -226,6 +228,112 @@
     });
   }
 
+  function isContinuationOption(option) {
+    return Boolean(option && option.id && String(option.id).indexOf("loop_") === 0);
+  }
+
+  function ownedNextNode(process, option) {
+    if (!process || !option || !option.targetNodeId) return null;
+    const node = process.nodes[option.targetNodeId];
+    if (!node || node.id === process.startNodeId) return null;
+    if (node.namedByOptionId === option.id) return node;
+    const incoming = incomingOptions(process, node.id);
+    if (
+      incoming.length === 1 &&
+      incoming[0].id === option.id &&
+      String(node.title || "") === String(option.label || "")
+    ) {
+      return node;
+    }
+    return null;
+  }
+
+  function continuationOption(node) {
+    if (!node || !Array.isArray(node.options)) return null;
+    return (
+      node.options.find(function (option) {
+        return isContinuationOption(option);
+      }) || null
+    );
+  }
+
+  function destinationLabel(process, destId) {
+    const dest = process.nodes[destId];
+    const title = dest && String(dest.title || "").trim();
+    return title || "Continue";
+  }
+
+  function setContinuation(process, node, destId) {
+    if (!process || !node || !destId || !process.nodes[destId] || destId === node.id) return;
+    const existing = continuationOption(node);
+    const label = destinationLabel(process, destId);
+    if (existing) {
+      existing.targetNodeId = destId;
+      existing.label = label;
+      return;
+    }
+    const already = node.options.some(function (option) {
+      return option.targetNodeId === destId;
+    });
+    if (already) return;
+    const option = createOption(label, destId);
+    option.id = "loop_" + uid("o");
+    node.options.push(option);
+  }
+
+  function linkOptionToNode(process, option, destId) {
+    if (!process || !option || !destId || !process.nodes[destId]) return;
+    const owned = ownedNextNode(process, option);
+    if (owned && destId !== owned.id) {
+      setContinuation(process, owned, destId);
+      return;
+    }
+    releaseTitle(process, option.id);
+    option.targetNodeId = destId;
+  }
+
+  function linkDestinationId(process, option) {
+    const owned = ownedNextNode(process, option);
+    if (owned) {
+      const continuation = continuationOption(owned);
+      if (continuation && continuation.targetNodeId && process.nodes[continuation.targetNodeId]) {
+        return continuation.targetNodeId;
+      }
+    }
+    return option && option.targetNodeId ? option.targetNodeId : null;
+  }
+
+  function nodeIsUnlinked(process, nodeId) {
+    if (!process || !nodeId || nodeId === process.startNodeId) return false;
+    return incomingOptions(process, nodeId).length === 0;
+  }
+
+  function repairDetachedOptionSteps(process) {
+    if (!process || !process.nodes) return false;
+    let changed = false;
+    const claimed = {};
+    Object.keys(process.nodes).forEach(function (id) {
+      process.nodes[id].options.forEach(function (option) {
+        const label = String(option.label || "").trim();
+        if (!label || !option.targetNodeId || !process.nodes[option.targetNodeId]) return;
+        if (ownedNextNode(process, option)) return;
+        const matches = Object.keys(process.nodes).filter(function (nodeId) {
+          if (claimed[nodeId] || !nodeIsUnlinked(process, nodeId)) return false;
+          return String(process.nodes[nodeId].title || "").trim() === label;
+        });
+        if (matches.length !== 1) return;
+        const detached = process.nodes[matches[0]];
+        const previousTarget = option.targetNodeId;
+        option.targetNodeId = detached.id;
+        detached.namedByOptionId = option.id;
+        claimed[detached.id] = true;
+        if (previousTarget !== detached.id) setContinuation(process, detached, previousTarget);
+        changed = true;
+      });
+    });
+    return changed;
+  }
+
   function remapProcess(process, name) {
     const idMap = {};
     Object.keys(process.nodes).forEach(function (oldId) {
@@ -241,8 +349,9 @@
         description: node.description,
         namedByOptionId: node.namedByOptionId || null,
         options: node.options.map(function (option) {
+          const nextId = uid("o");
           return {
-            id: uid("o"),
+            id: isContinuationOption(option) ? "loop_" + nextId : nextId,
             label: option.label,
             targetNodeId: option.targetNodeId ? idMap[option.targetNodeId] || null : null,
             sourceOptionId: option.id,
@@ -328,5 +437,10 @@
     syncTitleFromOption: syncTitleFromOption,
     syncOptionFromTitle: syncOptionFromTitle,
     releaseTitle: releaseTitle,
+    ownedNextNode: ownedNextNode,
+    linkOptionToNode: linkOptionToNode,
+    linkDestinationId: linkDestinationId,
+    repairDetachedOptionSteps: repairDetachedOptionSteps,
+    isContinuationOption: isContinuationOption,
   };
 })(window);
