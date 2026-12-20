@@ -99,6 +99,8 @@
     return { ranks: ranks, positions: positions, width: width, height: height, unreachable: unreachable };
   }
 
+  const ARROW_APPROACH = 18;
+
   function edgePath(from, to, loop) {
     const fromW = from.w || NODE_W;
     const fromH = from.h || NODE_H;
@@ -109,8 +111,13 @@
     const x2 = to.x + toW / 2;
     const y2 = to.y;
     if (!loop) {
-      const mid = (y1 + y2) / 2;
-      return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
+      const gap = y2 - y1;
+      const stub = Math.max(0, Math.min(ARROW_APPROACH, gap - 8));
+      const approachY = y2 - stub;
+      const mid = (y1 + approachY) / 2;
+      const curve =
+        "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + approachY;
+      return stub ? curve + " L " + x2 + " " + y2 : curve;
     }
     const side = from.x <= to.x ? -1 : 1;
     const rail = side < 0 ? Math.min(from.x, to.x) - 28 : Math.max(from.x, to.x) + Math.max(fromW, toW) + 28;
@@ -118,7 +125,10 @@
     const endX = side < 0 ? to.x : to.x + toW;
     const startY = from.y + fromH / 2;
     const endY = to.y + toH / 2;
-    return (
+    const span = Math.abs(endX - rail);
+    const stub = Math.max(0, Math.min(ARROW_APPROACH, span - 8));
+    const approachX = side < 0 ? endX - stub : endX + stub;
+    const curve =
       "M " +
       startX +
       " " +
@@ -132,10 +142,10 @@
       " " +
       endY +
       ", " +
-      endX +
+      approachX +
       " " +
-      endY
-    );
+      endY;
+    return stub ? curve + " L " + endX + " " + endY : curve;
   }
 
   function render(container, process, selectedId, onSelect) {
