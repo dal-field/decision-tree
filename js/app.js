@@ -1535,8 +1535,22 @@
     els.pinchWorld.appendChild(canvas);
     els.pinchZoom.hidden = false;
     tree.render(canvas, process, focusId, function () {});
+    canvas.querySelectorAll("marker").forEach(function (marker) {
+      marker.id = "pinch-" + marker.id;
+    });
+    canvas.querySelectorAll("path[marker-end]").forEach(function (path) {
+      const marker = path.getAttribute("marker-end") || "";
+      path.setAttribute("marker-end", marker.replace("url(#", "url(#pinch-"));
+    });
     if (cardClone) {
       cardClone.classList.add("leap-card");
+      const title = cardClone.querySelector(".card-title");
+      if (title) {
+        const mirror = document.createElement("h3");
+        mirror.className = "pinch-title";
+        mirror.textContent = title.value || "Title";
+        title.insertAdjacentElement("afterend", mirror);
+      }
       els.pinchCardLayer.appendChild(cardClone);
     }
     els.app.classList.add("is-pinching");
@@ -1620,6 +1634,156 @@
     });
   }
 
+  function readCardFace(card) {
+    const title = card.querySelector(".card-title");
+    const desc = card.querySelector(".card-description");
+    const style = getComputedStyle(card);
+    const titleStyle = title ? getComputedStyle(title) : null;
+    const descStyle = desc ? getComputedStyle(desc) : null;
+    return {
+      padTop: parseFloat(style.paddingTop) || 0,
+      padRight: parseFloat(style.paddingRight) || 0,
+      padBottom: parseFloat(style.paddingBottom) || 0,
+      padLeft: parseFloat(style.paddingLeft) || 0,
+      radius: parseFloat(style.borderRadius) || 0,
+      border: parseFloat(style.borderTopWidth) || 1,
+      titleSize: titleStyle ? parseFloat(titleStyle.fontSize) || 24 : 24,
+      titleLine: titleStyle ? titleStyle.lineHeight : "1.25",
+      titleMargin: titleStyle ? parseFloat(titleStyle.marginBottom) || 0 : 0,
+      titleWidth: title ? title.clientWidth : 0,
+      descMargin: descStyle ? parseFloat(descStyle.marginBottom) || 0 : 0,
+      descHeight: desc ? desc.offsetHeight : 0,
+    };
+  }
+
+  function paintFocusCard(card, focusBox, morph, node) {
+    if (!pinch.cardFace) pinch.cardFace = readCardFace(card);
+    const face = pinch.cardFace;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = focusBox.w / pinch.cardRect.width;
+    const layoutH = scale ? focusBox.h / scale : pinch.cardRect.height;
+    const nodeFace = morph > 0.001;
+    card.classList.toggle("is-node-face", nodeFace);
+    card.style.left = focusBox.x + "px";
+    card.style.top = focusBox.y + "px";
+    card.style.width = pinch.cardRect.width + "px";
+    card.style.height = layoutH + "px";
+    card.style.transformOrigin = "0 0";
+    card.style.transform = "scale(" + scale + ")";
+    card.style.opacity = "1";
+    if (!nodeFace) {
+      card.style.padding = "";
+      card.style.borderRadius = "";
+      card.style.borderWidth = "";
+      const title = card.querySelector(".pinch-title");
+      if (title) title.removeAttribute("style");
+      const desc = card.querySelector(".card-description");
+      if (desc) desc.removeAttribute("style");
+      card.querySelectorAll(".option-body, .option-label, .option-list, .option-row").forEach(function (el) {
+        el.removeAttribute("style");
+      });
+      return;
+    }
+    const faceScale = pinch.cardRect.width / tree.NODE_W;
+    const nodeTitle = node && node.querySelector("h3");
+    let nodeTitleInset = 44;
+    if (node && nodeTitle) {
+      const nodeRect = node.getBoundingClientRect();
+      const titleRect = nodeTitle.getBoundingClientRect();
+      const nodeScale = nodeRect.width / Math.max(node.offsetWidth, 1);
+      if (nodeScale) nodeTitleInset = (titleRect.top - nodeRect.top) / nodeScale;
+    }
+    const borderWidth = lerp(face.border, cardScale, morph);
+    const nodePadTop = Math.max(0, nodeTitleInset * faceScale - borderWidth);
+    const padTop = lerp(face.padTop, nodePadTop, morph);
+    const padRight = lerp(face.padRight, 12 * cardScale, morph);
+    const padBottom = lerp(face.padBottom, 12 * cardScale, morph);
+    const padLeft = lerp(face.padLeft, 12 * cardScale, morph);
+    card.style.padding = padTop + "px " + padRight + "px " + padBottom + "px " + padLeft + "px";
+    card.style.borderRadius = lerp(face.radius, 14 * cardScale, morph) + "px";
+    card.style.borderWidth = borderWidth + "px";
+    const title = card.querySelector(".pinch-title");
+    const nodeFont = nodeTitle ? parseFloat(getComputedStyle(nodeTitle).fontSize) || 15.68 : 15.68;
+    const nodeTitleWidth = nodeTitle ? nodeTitle.clientWidth : 184;
+    if (title) {
+      if (!face.titleWidth) face.titleWidth = title.clientWidth || pinch.cardRect.width - face.padLeft - face.padRight;
+      const cardLine = face.titleSize * 1.25;
+      let nodeLinePx = nodeFont * 1.2;
+      if (nodeTitle) {
+        const probe = document.createElement("span");
+        probe.textContent = "Ag";
+        probe.style.cssText = "position:absolute;visibility:hidden;font:" + getComputedStyle(nodeTitle).font;
+        nodeTitle.appendChild(probe);
+        nodeLinePx = probe.getBoundingClientRect().height || nodeLinePx;
+        probe.remove();
+      }
+      const nodeScaleNow = node ? node.getBoundingClientRect().width / Math.max(node.offsetWidth, 1) : 1;
+      const nodeLineLayout = nodeScaleNow ? (nodeLinePx / nodeScaleNow) * faceScale : nodeFont * faceScale * 1.2;
+      title.style.fontSize = lerp(face.titleSize, nodeFont * faceScale, morph) + "px";
+      title.style.lineHeight = lerp(cardLine, nodeLineLayout, morph) + "px";
+      title.style.margin = "0 0 " + lerp(face.titleMargin, 0, morph) + "px";
+      title.style.padding = "0";
+      title.style.fontWeight = "700";
+      title.style.width = lerp(face.titleWidth || nodeTitleWidth * faceScale, nodeTitleWidth * faceScale, morph) + "px";
+    }
+    const nodeStyle = node ? getComputedStyle(node) : null;
+    if (nodeStyle) {
+      card.style.borderColor = morph > 0.7 ? nodeStyle.borderTopColor : "";
+    }
+    const desc = card.querySelector(".card-description");
+    if (desc) {
+      const descFade = 1 - smoothstep(morph / 0.42);
+      desc.style.display = "block";
+      desc.style.opacity = String(descFade);
+      desc.style.height = face.descHeight * descFade + "px";
+      desc.style.minHeight = "0px";
+      desc.style.marginBottom = face.descMargin * descFade + "px";
+      desc.style.overflow = "hidden";
+    }
+    const chromeFade = 1 - smoothstep(morph / 0.5);
+    card.querySelectorAll(".option-link, .option-remove, .option-go, .add-option").forEach(function (el) {
+      el.style.display = chromeFade < 0.02 ? "none" : "";
+      el.style.opacity = String(chromeFade);
+    });
+    card.querySelectorAll(".option-body").forEach(function (el) {
+      el.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+      el.style.background = chromeFade < 0.02 ? "transparent" : "";
+      el.style.padding = chromeFade < 0.5 ? "0px" : "";
+    });
+    const list = card.querySelector(".option-list");
+    if (list) {
+      list.style.marginTop = lerp(0, 8 * cardScale, morph) + "px";
+      list.style.paddingLeft = lerp(0, 16 * cardScale, morph) + "px";
+      list.style.gap = lerp(8, 0, morph) + "px";
+    }
+    const nodeItems = node ? Array.prototype.map.call(node.querySelectorAll("li"), function (item) {
+      return item.textContent;
+    }) : [];
+    card.querySelectorAll(".option-label").forEach(function (el, index) {
+      if (el.dataset.cardLabel == null) el.dataset.cardLabel = el.value;
+      el.value = morph > 0.72 && nodeItems[index] ? nodeItems[index] : el.dataset.cardLabel;
+      el.style.fontSize = lerp(16, 0.78 * 16 * cardScale, morph) + "px";
+      el.style.lineHeight = morph > 0.48 ? "normal" : "";
+      el.style.padding = morph > 0.48 ? "0px" : "";
+      el.style.color = morph > 0.45 ? "var(--muted)" : "";
+    });
+    card.querySelectorAll(".option-row").forEach(function (el, index) {
+      if (morph > 0.72 && nodeItems.length && index >= nodeItems.length) {
+        el.style.display = "none";
+        return;
+      }
+      if (morph > 0.48) {
+        el.style.display = "list-item";
+        el.style.listStyle = "disc";
+        el.style.margin = "0";
+      } else {
+        el.style.display = "";
+        el.style.listStyle = "";
+        el.style.margin = "";
+      }
+    });
+  }
+
   function paintPinch() {
     if (!pinch) return;
     const process = activeProcess();
@@ -1633,23 +1797,18 @@
     const neighbor = ratio >= 0.94 ? 0 : clamp((0.94 - ratio) / 0.22, 0, 1);
     const morph = pinch.morph == null ? morphFromRatio(ratio) : pinch.morph;
     pinch.morph = morph;
-    const cardOpacity = 1 - smoothstep((morph - 0.28) / 0.36);
-    const nodeOpacity = smoothstep((morph - 0.26) / 0.36);
     const cardBox = pinch.cardRect ? pinchCardBox(process) : null;
     const nodeBox = nodeScreenBox(process, pinch.focusId, pinch.camera);
     const focusBox = cardBox && nodeBox ? lerpBox(cardBox, nodeBox, morph) : nodeBox;
     const focusLayout = focusBox ? layoutBoxFromScreen(focusBox, pinch.camera) : null;
+    const nodeLook = smoothstep((morph - 0.35) / 0.65);
     canvas.style.transform =
       "translate(" + pinch.camera.x + "px, " + pinch.camera.y + "px) scale(" + scale + ")";
     canvas.querySelectorAll(".tree-node").forEach(function (node) {
       const id = node.getAttribute("data-node-id");
-      if (id === pinch.focusId && focusLayout) {
-        node.style.left = focusLayout.x + "px";
-        node.style.top = focusLayout.y + "px";
-        node.style.transformOrigin = "0 0";
-        node.style.transform =
-          "scale(" + focusLayout.w / tree.NODE_W + ", " + focusLayout.h / tree.NODE_H + ")";
-        node.style.opacity = String(nodeOpacity);
+      if (id === pinch.focusId) {
+        node.style.opacity = "0";
+        node.style.transform = "";
         return;
       }
       node.style.opacity = String(neighbor);
@@ -1660,31 +1819,24 @@
       const badgeH = badge.offsetHeight;
       badge.style.left = focusLayout.x + (focusLayout.w - badgeW) / 2 + "px";
       badge.style.top = focusLayout.y - badgeH - 14 + "px";
-      badge.style.opacity = String(nodeOpacity);
+      badge.style.opacity = String(nodeLook);
     } else if (badge) {
       badge.style.opacity = String(neighbor);
     }
     if (focusLayout) paintPinchEdges(canvas, process, focusLayout);
     const svg = canvas.querySelector(".tree-svg");
     if (svg) svg.style.opacity = String(neighbor);
-    if (card && pinch.cardRect && focusBox) {
-      card.style.left = focusBox.x + focusBox.w / 2 - pinch.cardRect.width / 2 + "px";
-      card.style.top = focusBox.y + focusBox.h / 2 - pinch.cardRect.height / 2 + "px";
-      card.style.width = pinch.cardRect.width + "px";
-      card.style.height = pinch.cardRect.height + "px";
-      card.style.transformOrigin = "center center";
-      card.style.transform =
-        "scale(" + focusBox.w / pinch.cardRect.width + ", " + focusBox.h / pinch.cardRect.height + ")";
-      card.style.opacity = String(cardOpacity);
-    }
-    setPinchChrome(cardOpacity);
+    const focusNode = canvas.querySelector('.tree-node[data-node-id="' + pinch.focusId + '"]');
+    if (card && pinch.cardRect && focusBox) paintFocusCard(card, focusBox, morph, focusNode);
+    const chromeFade = 1 - smoothstep(morph / 0.45);
+    setPinchChrome(chromeFade);
     const treeTab = els.pinchChrome.querySelector('[data-page="tree"]');
     const cardsTab = els.pinchChrome.querySelector('[data-page="cards"]');
     if (treeTab && cardsTab) {
-      treeTab.style.opacity = String(0.45 + 0.55 * nodeOpacity);
-      cardsTab.style.opacity = String(0.45 + 0.55 * cardOpacity);
-      treeTab.classList.toggle("is-active", nodeOpacity >= cardOpacity);
-      cardsTab.classList.toggle("is-active", cardOpacity > nodeOpacity);
+      treeTab.style.opacity = String(0.45 + 0.55 * nodeLook);
+      cardsTab.style.opacity = String(0.45 + 0.55 * (1 - nodeLook));
+      treeTab.classList.toggle("is-active", nodeLook >= 0.5);
+      cardsTab.classList.toggle("is-active", nodeLook < 0.5);
     }
     pinch.fitScale = fit.scale;
   }

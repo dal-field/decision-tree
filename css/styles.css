@@ -454,7 +454,23 @@ button {
 .pinch-card-layer .leap-card {
   position: absolute;
   margin: 0;
-  transform-origin: center center;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
+.pinch-card-layer .pinch-title {
+  display: none;
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pinch-card-layer .leap-card.is-node-face .card-title {
+  display: none;
+}
+
+.pinch-card-layer .leap-card.is-node-face .pinch-title {
+  display: block;
 }
 
 .tree-fit.is-camera {
