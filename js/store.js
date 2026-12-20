@@ -15,12 +15,73 @@
     return new Date().toISOString();
   }
 
+  const BORDER_COLORS = [
+    { id: "black", value: null, hex: "#1c1c1c", label: "Black" },
+    { id: "slate", value: "#475569", hex: "#475569", label: "Slate" },
+    { id: "red", value: "#dc2626", hex: "#dc2626", label: "Red" },
+    { id: "orange", value: "#ea580c", hex: "#ea580c", label: "Orange" },
+    { id: "amber", value: "#d97706", hex: "#d97706", label: "Amber" },
+    { id: "green", value: "#16a34a", hex: "#16a34a", label: "Green" },
+    { id: "teal", value: "#0d9488", hex: "#0d9488", label: "Teal" },
+    { id: "cyan", value: "#0891b2", hex: "#0891b2", label: "Cyan" },
+    { id: "blue", value: "#2563eb", hex: "#2563eb", label: "Blue" },
+    { id: "indigo", value: "#4f46e5", hex: "#4f46e5", label: "Indigo" },
+    { id: "purple", value: "#9333ea", hex: "#9333ea", label: "Purple" },
+    { id: "pink", value: "#db2777", hex: "#db2777", label: "Pink" },
+    { id: "rose", value: "#e11d48", hex: "#e11d48", label: "Rose" },
+  ];
+
+  const BACKGROUND_COLORS = [
+    { id: "white", value: null, hex: "#ffffff", label: "White" },
+    { id: "stone", value: "#f5f5f4", hex: "#f5f5f4", label: "Stone" },
+    { id: "rose", value: "#ffe4e6", hex: "#ffe4e6", label: "Rose" },
+    { id: "peach", value: "#ffedd5", hex: "#ffedd5", label: "Peach" },
+    { id: "butter", value: "#fef9c3", hex: "#fef9c3", label: "Butter" },
+    { id: "mint", value: "#dcfce7", hex: "#dcfce7", label: "Mint" },
+    { id: "aqua", value: "#ccfbf1", hex: "#ccfbf1", label: "Aqua" },
+    { id: "sky", value: "#e0f2fe", hex: "#e0f2fe", label: "Sky" },
+    { id: "ice", value: "#dbeafe", hex: "#dbeafe", label: "Ice" },
+    { id: "lavender", value: "#ede9fe", hex: "#ede9fe", label: "Lavender" },
+    { id: "lilac", value: "#f3e8ff", hex: "#f3e8ff", label: "Lilac" },
+    { id: "blush", value: "#fce7f3", hex: "#fce7f3", label: "Blush" },
+    { id: "sand", value: "#f5e6d3", hex: "#f5e6d3", label: "Sand" },
+  ];
+
+  function cleanHexColor(value) {
+    if (value == null || value === "") return null;
+    const hex = String(value).trim().toLowerCase();
+    return /^#[0-9a-f]{6}$/.test(hex) ? hex : null;
+  }
+
+  function paletteValue(palette, value) {
+    const hex = cleanHexColor(value);
+    if (!hex) return null;
+    const match = palette.find(function (color) {
+      return color.value === hex;
+    });
+    return match ? match.value : hex;
+  }
+
+  function normalizeBorderColor(value) {
+    const hex = paletteValue(BORDER_COLORS, value);
+    if (!hex || hex === "#1c1c1c" || hex === "#000000") return null;
+    return hex;
+  }
+
+  function normalizeBackgroundColor(value) {
+    const hex = paletteValue(BACKGROUND_COLORS, value);
+    if (!hex || hex === "#ffffff") return null;
+    return hex;
+  }
+
   function createNode(title, description) {
     return {
       id: uid("n"),
       title: title == null ? "" : String(title),
       description: description == null ? "" : String(description),
       namedByOptionId: null,
+      borderColor: null,
+      backgroundColor: null,
       options: [],
     };
   }
@@ -119,6 +180,8 @@
         title: node.title == null ? "" : String(node.title),
         description: node.description == null ? "" : String(node.description),
         namedByOptionId: node.namedByOptionId || null,
+        borderColor: normalizeBorderColor(node.borderColor),
+        backgroundColor: normalizeBackgroundColor(node.backgroundColor),
         options: Array.isArray(node.options)
           ? node.options.map(function (option) {
               return {
@@ -348,6 +411,8 @@
         title: node.title,
         description: node.description,
         namedByOptionId: node.namedByOptionId || null,
+        borderColor: normalizeBorderColor(node.borderColor),
+        backgroundColor: normalizeBackgroundColor(node.backgroundColor),
         options: node.options.map(function (option) {
           const nextId = uid("o");
           return {
@@ -421,6 +486,10 @@
     defaultState: defaultState,
     uid: uid,
     createNode: createNode,
+    BORDER_COLORS: BORDER_COLORS,
+    BACKGROUND_COLORS: BACKGROUND_COLORS,
+    normalizeBorderColor: normalizeBorderColor,
+    normalizeBackgroundColor: normalizeBackgroundColor,
     createOption: createOption,
     createProcess: createProcess,
     load: load,

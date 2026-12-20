@@ -450,6 +450,8 @@ function normalizeProcess(process) {
       title: node.title == null ? "" : String(node.title).slice(0, 120),
       description: node.description == null ? "" : String(node.description).slice(0, 8000),
       namedByOptionId: node.namedByOptionId ? String(node.namedByOptionId).slice(0, 80) : null,
+      borderColor: cleanNodeColor(node.borderColor, true),
+      backgroundColor: cleanNodeColor(node.backgroundColor, false),
       options: Array.isArray(node.options)
         ? node.options.slice(0, 50).map(function (option) {
             return {
@@ -519,6 +521,15 @@ function clientIp(request) {
     .split(",")[0]
     .trim()
     .slice(0, 80);
+}
+
+function cleanNodeColor(value, isBorder) {
+  if (value == null || value === "") return null;
+  const hex = String(value).trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return null;
+  if (isBorder && (hex === "#1c1c1c" || hex === "#000000")) return null;
+  if (!isBorder && hex === "#ffffff") return null;
+  return hex;
 }
 
 function normalizeEmail(value) {

@@ -356,7 +356,7 @@ button {
 
 .leap-card {
   z-index: 1;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .leap-card input,
@@ -458,6 +458,10 @@ button {
   overflow: hidden;
 }
 
+.pinch-card-layer .leap-card.has-custom-border {
+  overflow: visible;
+}
+
 .pinch-card-layer .pinch-title {
   display: none;
   margin: 0;
@@ -488,6 +492,74 @@ button {
   border-radius: 18px;
   box-shadow: var(--shadow);
   padding: 28px 26px 22px;
+}
+
+.card.has-custom-border,
+.tree-node.has-custom-border,
+.leap-node.has-custom-border {
+  border-width: 2px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--step-glow) 70%, transparent),
+    0 0 14px 3px color-mix(in srgb, var(--step-glow) 55%, transparent),
+    0 0 28px 8px color-mix(in srgb, var(--step-glow) 28%, transparent),
+    var(--shadow);
+}
+
+.step-colors {
+  margin-top: 14px;
+}
+
+.step-color-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding: 4px 0;
+}
+
+.color-chip-swatch,
+.color-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  padding: 0;
+  flex: 0 0 auto;
+}
+
+.color-chip-swatch.is-default,
+.color-swatch.is-default {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.color-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.color-palette[hidden] {
+  display: none;
+}
+
+.color-swatch {
+  width: 22px;
+  height: 22px;
+}
+
+.color-swatch.is-current {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 
 .card-title,
@@ -661,8 +733,21 @@ button {
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.08);
 }
 
+.tree-node.is-selected.has-custom-border {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--step-glow) 28%, transparent),
+    0 0 14px 3px color-mix(in srgb, var(--step-glow) 55%, transparent),
+    0 0 28px 8px color-mix(in srgb, var(--step-glow) 28%, transparent),
+    var(--shadow);
+}
+
 .tree-node.is-start {
   border-color: #444;
+}
+
+.tree-node.has-custom-border.is-start,
+.tree-node.has-custom-border.is-selected {
+  border-color: var(--step-glow);
 }
 
 .tree-node h3 {

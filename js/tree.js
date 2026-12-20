@@ -14,6 +14,27 @@
       .replace(/"/g, "&quot;");
   }
 
+  function applyNodeLook(el, node) {
+    if (!el) return;
+    const store = global.DTStore;
+    const border = store && store.normalizeBorderColor
+      ? store.normalizeBorderColor(node && node.borderColor)
+      : null;
+    const background = store && store.normalizeBackgroundColor
+      ? store.normalizeBackgroundColor(node && node.backgroundColor)
+      : null;
+    el.classList.toggle("has-custom-border", Boolean(border));
+    el.classList.toggle("has-custom-background", Boolean(background));
+    if (border) {
+      el.style.borderColor = border;
+      el.style.setProperty("--step-glow", border);
+    } else {
+      el.style.borderColor = "";
+      el.style.removeProperty("--step-glow");
+    }
+    el.style.background = background || "";
+  }
+
   function nodeHasContent(node) {
     if (!node) return false;
     if (String(node.title || "").trim()) return true;
@@ -235,6 +256,7 @@
       button.style.left = pos.x + "px";
       button.style.top = pos.y + "px";
       button.style.height = NODE_H + "px";
+      applyNodeLook(button, node);
       const optionItems = node.options
         .slice(0, 3)
         .map(function (option) {
@@ -282,6 +304,7 @@
     edgePath: edgePath,
     alignLoopDash: alignLoopDash,
     escapeHtml: escapeHtml,
+    applyNodeLook: applyNodeLook,
     NODE_W: NODE_W,
     NODE_H: NODE_H,
   };

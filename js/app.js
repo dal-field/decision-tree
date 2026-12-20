@@ -556,6 +556,7 @@
       tree.escapeHtml(node.title || "Title") +
       "</h3>" +
       (options ? "<ul>" + options + "</ul>" : "<p>No options yet</p>");
+    tree.applyNodeLook(el, node);
     return el;
   }
 
@@ -1022,7 +1023,12 @@
         .join("") +
       "</div>" +
       '<button type="button" class="add-option" id="add-option-btn">+ Add option</button>' +
+      stepColorControls(node) +
       "</article>";
+
+    const card = els.cardStage.querySelector(".card");
+    tree.applyNodeLook(card, node);
+    bindStepColors(process, node, card);
 
     const titleInput = document.getElementById("card-title");
     const descriptionInput = document.getElementById("card-description");
@@ -1094,6 +1100,143 @@
         addOption(process, node);
       });
     }
+  }
+
+  function colorSwatchHex(palette, value, fallback) {
+    const match = palette.find(function (color) {
+      return color.value === value;
+    });
+    return (match && match.hex) || fallback;
+  }
+
+  function stepColorControls(node) {
+    const border = store.normalizeBorderColor(node.borderColor);
+    const background = store.normalizeBackgroundColor(node.backgroundColor);
+    return (
+      '<div class="step-colors">' +
+      '<div class="step-color-row">' +
+      colorChip("border", "Border", colorSwatchHex(store.BORDER_COLORS, border, "#1c1c1c"), !border) +
+      colorChip(
+        "background",
+        "Background",
+        colorSwatchHex(store.BACKGROUND_COLORS, background, "#ffffff"),
+        !background
+      ) +
+      "</div>" +
+      colorPalette("border", store.BORDER_COLORS, border) +
+      colorPalette("background", store.BACKGROUND_COLORS, background) +
+      "</div>"
+    );
+  }
+
+  function colorChip(kind, label, hex, isDefault) {
+    return (
+      '<button type="button" class="color-chip" data-color-kind="' +
+      kind +
+      '" aria-expanded="false" aria-label="' +
+      label +
+      ' color">' +
+      '<span class="color-chip-swatch' +
+      (isDefault ? " is-default" : "") +
+      '" style="background:' +
+      hex +
+      '"></span>' +
+      label +
+      "</button>"
+    );
+  }
+
+  function colorPalette(kind, palette, current) {
+    return (
+      '<div class="color-palette" data-color-palette="' +
+      kind +
+      '" hidden>' +
+      palette
+        .map(function (color) {
+          const selected = color.value === current;
+          return (
+            '<button type="button" class="color-swatch' +
+            (selected ? " is-current" : "") +
+            (color.value ? "" : " is-default") +
+            '" data-pick-color="' +
+            kind +
+            '" data-color-value="' +
+            tree.escapeHtml(color.value || "") +
+            '" style="background:' +
+            color.hex +
+            '" aria-label="' +
+            tree.escapeHtml(color.label) +
+            '" title="' +
+            tree.escapeHtml(color.label) +
+            '"></button>'
+          );
+        })
+        .join("") +
+      "</div>"
+    );
+  }
+
+  function bindStepColors(process, node, card) {
+    if (!card) return;
+    const root = card.querySelector(".step-colors");
+    if (!root) return;
+
+    function closePalettes() {
+      root.querySelectorAll("[data-color-palette]").forEach(function (palette) {
+        palette.hidden = true;
+      });
+      root.querySelectorAll("[data-color-kind]").forEach(function (chip) {
+        chip.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    function refreshChips() {
+      const border = store.normalizeBorderColor(node.borderColor);
+      const background = store.normalizeBackgroundColor(node.backgroundColor);
+      const borderChip = root.querySelector('[data-color-kind="border"] .color-chip-swatch');
+      const backgroundChip = root.querySelector('[data-color-kind="background"] .color-chip-swatch');
+      if (borderChip) {
+        borderChip.style.background = colorSwatchHex(store.BORDER_COLORS, border, "#1c1c1c");
+        borderChip.classList.toggle("is-default", !border);
+      }
+      if (backgroundChip) {
+        backgroundChip.style.background = colorSwatchHex(store.BACKGROUND_COLORS, background, "#ffffff");
+        backgroundChip.classList.toggle("is-default", !background);
+      }
+      root.querySelectorAll("[data-pick-color]").forEach(function (swatch) {
+        const kind = swatch.getAttribute("data-pick-color");
+        const value = swatch.getAttribute("data-color-value") || null;
+        const current = kind === "border" ? border : background;
+        swatch.classList.toggle("is-current", (value || null) === current);
+      });
+    }
+
+    root.querySelectorAll("[data-color-kind]").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        const kind = chip.getAttribute("data-color-kind");
+        const palette = root.querySelector('[data-color-palette="' + kind + '"]');
+        const open = palette && palette.hidden;
+        closePalettes();
+        if (palette && open) {
+          palette.hidden = false;
+          chip.setAttribute("aria-expanded", "true");
+        }
+      });
+    });
+
+    root.querySelectorAll("[data-pick-color]").forEach(function (swatch) {
+      swatch.addEventListener("click", function () {
+        const kind = swatch.getAttribute("data-pick-color");
+        const value = swatch.getAttribute("data-color-value") || null;
+        if (kind === "border") node.borderColor = store.normalizeBorderColor(value);
+        else node.backgroundColor = store.normalizeBackgroundColor(value);
+        tree.applyNodeLook(card, node);
+        store.touch(process);
+        persist();
+        refreshChips();
+        closePalettes();
+      });
+    });
   }
 
   function autosize(textarea) {
@@ -1675,6 +1818,9 @@
     card.style.transformOrigin = "0 0";
     card.style.transform = "scale(" + scale + ")";
     card.style.opacity = "1";
+    const process = activeProcess();
+    const focusNode = process && process.nodes[pinch.focusId];
+    tree.applyNodeLook(card, focusNode);
     if (!nodeFace) {
       card.style.padding = "";
       card.style.borderRadius = "";
@@ -1731,8 +1877,9 @@
       title.style.width = lerp(face.titleWidth || nodeTitleWidth * faceScale, nodeTitleWidth * faceScale, morph) + "px";
     }
     const nodeStyle = node ? getComputedStyle(node) : null;
-    if (nodeStyle) {
-      card.style.borderColor = morph > 0.7 ? nodeStyle.borderTopColor : "";
+    if (nodeStyle && morph > 0.7) {
+      card.style.borderColor = nodeStyle.borderTopColor;
+      card.style.background = nodeStyle.backgroundColor;
     }
     const desc = card.querySelector(".card-description");
     if (desc) {
@@ -1745,7 +1892,7 @@
       desc.style.overflow = "hidden";
     }
     const chromeFade = 1 - smoothstep(morph / 0.5);
-    card.querySelectorAll(".option-link, .option-remove, .option-go, .add-option").forEach(function (el) {
+    card.querySelectorAll(".option-link, .option-remove, .option-go, .add-option, .step-colors").forEach(function (el) {
       el.style.display = chromeFade < 0.02 ? "none" : "";
       el.style.opacity = String(chromeFade);
     });
