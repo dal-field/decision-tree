@@ -2,9 +2,11 @@
   const NODE_W = 210;
   const NODE_H = 176;
   const GAP_X = 48;
-  const GAP_Y = 88;
+  const GAP_Y = 176;
   const PAD_X = 72;
-  const PAD_Y = 78;
+  const PAD_Y = 92;
+  const BADGE_GAP = 14;
+  const END_CLEARANCE = 80;
 
   function escapeHtml(value) {
     return String(value == null ? "" : value)
@@ -139,13 +141,33 @@
     const x2 = to.x + toW / 2;
     const y2 = to.y;
     if (!loop) {
+      const dropY = y1 + END_CLEARANCE;
       const backY = y2 - FORWARD_ARROW;
-      const gap = backY - y1;
+      const gap = backY - dropY;
       const straight = Math.max(0, Math.min(ARROW_STRAIGHT, gap - 8));
       const approachY = backY - straight;
-      const mid = (y1 + approachY) / 2;
+      const mid = (dropY + approachY) / 2;
       const curve =
-        "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + approachY;
+        "M " +
+        x1 +
+        " " +
+        y1 +
+        " L " +
+        x1 +
+        " " +
+        dropY +
+        " C " +
+        x1 +
+        " " +
+        mid +
+        ", " +
+        x2 +
+        " " +
+        mid +
+        ", " +
+        x2 +
+        " " +
+        approachY;
       return curve + " L " + x2 + " " + backY;
     }
     const side = from.x <= to.x ? -1 : 1;
@@ -280,7 +302,20 @@
         });
         container.appendChild(badge);
         badge.style.left = pos.x + (NODE_W - badge.offsetWidth) / 2 + "px";
-        badge.style.top = pos.y - badge.offsetHeight - 14 + "px";
+        badge.style.top = pos.y - badge.offsetHeight - BADGE_GAP + "px";
+      }
+      if (!node.options.length) {
+        const endBadge = document.createElement("button");
+        endBadge.type = "button";
+        endBadge.className = "flag end-badge";
+        endBadge.textContent = "End";
+        endBadge.setAttribute("data-node-id", id);
+        endBadge.addEventListener("click", function () {
+          onSelect(id);
+        });
+        container.appendChild(endBadge);
+        endBadge.style.left = pos.x + (NODE_W - endBadge.offsetWidth) / 2 + "px";
+        endBadge.style.top = pos.y + NODE_H + BADGE_GAP + "px";
       }
       const flags =
         (hasLoop ? '<span class="flag loop">Loop</span>' : "") +

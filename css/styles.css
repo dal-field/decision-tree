@@ -803,14 +803,22 @@ button {
   color: #333;
 }
 
-.flag.start-badge {
+.flag.start-badge,
+.flag.end-badge {
   position: absolute;
   border: 0;
   font-size: 1.64rem;
   padding: 8px 20px;
   cursor: pointer;
-  background: #1f7a4d;
   color: #ffffff;
+}
+
+.flag.start-badge {
+  background: #1f7a4d;
+}
+
+.flag.end-badge {
+  background: #b42318;
 }
 
 .flag.loop {
