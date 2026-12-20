@@ -618,6 +618,7 @@ button {
   height: 100%;
   overflow: hidden;
   padding: 12px 16px 16px;
+  touch-action: none;
 }
 
 .tree-fit {
