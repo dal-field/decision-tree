@@ -8,11 +8,21 @@
       name="description"
       content="Walk and edit a decision process one card at a time."
     />
+    <meta name="theme-color" content="#fafafa" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Decision Tree" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body>
-    <div id="auth-screen" class="auth-screen">
+    <div id="boot-screen" class="boot-screen" role="status" aria-live="polite" aria-label="Loading">
+      <div class="boot-spinner" aria-hidden="true"></div>
+    </div>
+
+    <div id="auth-screen" class="auth-screen" hidden>
       <div class="auth-card card">
         <div id="auth-missing" hidden>
           <h1 class="auth-title">Sign in</h1>
@@ -101,6 +111,16 @@
       <main class="main">
         <section id="cards-page" class="cards-page">
           <nav class="path" id="path" aria-label="Where you are"></nav>
+          <div class="card-toolbar" id="card-toolbar" hidden>
+            <button
+              type="button"
+              class="option-go card-back"
+              id="card-back-btn"
+              aria-label="Back to previous step"
+            >
+              ←
+            </button>
+          </div>
           <div class="card-stage" id="card-stage"></div>
         </section>
 
@@ -112,6 +132,10 @@
           </div>
         </section>
       </main>
+    </div>
+
+    <div id="step-transition" class="step-transition" hidden aria-hidden="true">
+      <div class="step-transition-canvas" id="step-transition-canvas"></div>
     </div>
 
     <div class="toast" id="toast" hidden role="status"></div>

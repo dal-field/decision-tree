@@ -33,6 +33,28 @@ button {
   cursor: pointer;
 }
 
+.boot-screen {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+}
+
+.boot-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: boot-spin 0.7s linear infinite;
+}
+
+@keyframes boot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .auth-screen {
   min-height: 100%;
   display: grid;
@@ -279,8 +301,50 @@ button {
   color: var(--ink);
 }
 
+.card-toolbar {
+  width: min(560px, 100%);
+  display: flex;
+  align-items: center;
+  margin: 0 0 12px;
+}
+
+.card-back {
+  min-width: 44px;
+}
+
 .card-stage {
   width: min(560px, 100%);
+}
+
+.step-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.step-transition-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.step-transition .tree-node,
+.step-transition .start-badge {
+  pointer-events: none;
+}
+
+.step-transition .tree-node.is-from,
+.step-transition .tree-node.is-to {
+  border-color: var(--ink);
+}
+
+.step-transition .tree-svg path.is-route {
+  stroke: var(--ink);
+  stroke-width: 3;
 }
 
 .card {
@@ -552,11 +616,22 @@ button {
 .menu-panel[hidden],
 .app[hidden],
 .auth-screen[hidden],
+.boot-screen[hidden],
+.step-transition[hidden],
+.card-toolbar[hidden],
 .auth-error[hidden],
 #auth-email-form[hidden],
 #auth-code-form[hidden],
 #auth-missing[hidden] {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-spinner {
+    animation: none;
+    border-color: var(--ink);
+    opacity: 0.4;
+  }
 }
 
 .modal {
@@ -654,7 +729,8 @@ button {
     padding: 8px 8px;
   }
 
-  .option-go {
+  .option-go,
+  .card-back {
     min-width: 40px;
     padding: 8px 10px;
   }

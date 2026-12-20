@@ -158,6 +158,8 @@
         const to = layout.positions[option.targetNodeId];
         const loop = layout.ranks[option.targetNodeId] <= layout.ranks[id];
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("data-from-id", id);
+        path.setAttribute("data-to-id", option.targetNodeId);
         path.setAttribute("d", edgePath(from, to, loop));
         path.setAttribute("fill", "none");
         path.setAttribute("stroke", loop ? "#8a5a12" : "#444");
@@ -187,6 +189,7 @@
         "tree-node" +
         (id === selectedId ? " is-selected" : "") +
         (id === process.startNodeId ? " is-start" : "");
+      button.setAttribute("data-node-id", id);
       button.style.left = pos.x + "px";
       button.style.top = pos.y + "px";
       button.style.height = NODE_H + "px";
@@ -235,5 +238,7 @@
     render: render,
     layoutProcess: layoutProcess,
     escapeHtml: escapeHtml,
+    NODE_W: NODE_W,
+    NODE_H: NODE_H,
   };
 })(window);

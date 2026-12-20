@@ -10,10 +10,13 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 
 - Required email sign-in with a one-time code
 - Saved processes stay private to the signed-in account
-- **Cards** page: one step, with a directory-style path of the branches taken
+- While a saved sign-in is being checked, the app shows a loading symbol instead of the sign-in screen
+- **Cards** page: one step, with a directory-style path of the branches taken and a back arrow to the parent step
 - Edit a card’s title, description, and options in place
 - An option’s text becomes the title of the new card it leads to, and the two stay in sync
 - Choose an option with the arrow button to open the card it leads to. Enter moves to the next option, or adds another option after the last one
+- Moving between steps plays a short zoom-out and zoom-in along the path. The back arrow and the directory path use the same motion
+- On the Tree page, tapping a step opens that card and restores the page zoom after a pinch-zoom
 - Add options that create a new card, or link an option to an existing earlier or later card. A link to an existing card does not rename that card
 - **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
 - Process switching, JSON export, JSON import, and sign out live in the Menu
