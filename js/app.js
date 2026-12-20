@@ -1367,7 +1367,10 @@
 
   function setPage(next, keepTreeCamera) {
     page = next;
-    if (next !== "tree" || !keepTreeCamera) treeCamera = null;
+    if (next !== "tree" || !keepTreeCamera) {
+      treeCamera = null;
+      suppressTreeClick = false;
+    }
     closeMenu();
     render();
   }
@@ -2100,15 +2103,15 @@
   }
 
   function onTreePointerDown(event) {
-    if (page !== "tree" || !treeCamera || pinch) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (page !== "tree" || pinch) return;
     suppressTreeClick = false;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     treePan = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      cameraX: treeCamera.x,
-      cameraY: treeCamera.y,
+      cameraX: treeCamera ? treeCamera.x : 0,
+      cameraY: treeCamera ? treeCamera.y : 0,
       moved: false,
       hit: event.target.closest(".tree-node, .start-badge"),
     };
@@ -2118,7 +2121,7 @@
   }
 
   function onTreePointerMove(event) {
-    if (!treePan || event.pointerId !== treePan.id || !treeCamera) return;
+    if (!treePan || event.pointerId !== treePan.id) return;
     const dx = event.clientX - treePan.x;
     const dy = event.clientY - treePan.y;
     if (!treePan.moved && Math.hypot(dx, dy) < 6) return;
@@ -2126,6 +2129,7 @@
       treePan.moved = true;
       els.treeScroll.classList.add("is-panning");
     }
+    if (!treeCamera) return;
     treeCamera.x = treePan.cameraX + dx;
     treeCamera.y = treePan.cameraY + dy;
     applyTreeCamera(treeCamera);
