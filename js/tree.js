@@ -33,6 +33,8 @@
       el.style.removeProperty("--step-glow");
     }
     el.style.background = background || "";
+    if (background) el.style.setProperty("--step-bg", background);
+    else el.style.removeProperty("--step-bg");
   }
 
   function nodeHasContent(node) {
