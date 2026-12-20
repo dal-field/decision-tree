@@ -32,8 +32,13 @@ jobs:
       - name: Prepare Pages files
         run: |
           mkdir -p _site
-          cp index.html .nojekyll manifest.webmanifest _site/
+          cp index.html .nojekyll manifest.webmanifest version.json _site/
           cp -R css js assets _site/
+          VERSION="${GITHUB_SHA}"
+          printf '{"version":"%s"}\n' "$VERSION" > _site/version.json
+          printf 'window.DT_VERSION = "%s";\n' "$VERSION" > _site/js/version.js
+          sed -i "s|\\./css/styles.css|./css/styles.css?v=${VERSION}|g" _site/index.html
+          sed -i "s|\\./js/\\([A-Za-z0-9._-]*\\)\\.js|./js/\\1.js?v=${VERSION}|g" _site/index.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4

@@ -29,6 +29,7 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Processes saved in the older link shape, where an option jumped past its own next step and left that step unlinked, are reconnected when the process is loaded
 - JSON export and import still use the same process format as before
 - Processes already saved in this browser under `decision-tree-app-v1` are left in place. After the first sign-in on that browser, they can be copied once into that account
+- When a newer version has been published, an older open session shows a **Tap to update.** banner at the top of the page. Tapping it reloads onto the new version. Saved processes and the sign-in session stay in place
 
 ## API URL
 
@@ -63,6 +64,6 @@ No frontend build step is required. Use relative paths only, so the same files w
 
 ## GitHub Pages
 
-Pushes to `main` run `.github/workflows/pages.yml`, which publishes the frontend files with GitHub Actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`). Worker source is not published.
+Pushes to `main` run `.github/workflows/pages.yml`, which publishes the frontend files with GitHub Actions (`configure-pages`, `upload-pages-artifact`, `deploy-pages`). The workflow stamps `version.json` and `js/version.js` with the commit SHA so open sessions can detect the new deploy. Worker source is not published.
 
 In the repository settings, Pages should use **GitHub Actions** as the source.
