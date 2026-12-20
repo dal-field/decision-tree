@@ -100,20 +100,24 @@
   }
 
   function edgePath(from, to, loop) {
-    const x1 = from.x + NODE_W / 2;
-    const y1 = from.y + NODE_H;
-    const x2 = to.x + NODE_W / 2;
+    const fromW = from.w || NODE_W;
+    const fromH = from.h || NODE_H;
+    const toW = to.w || NODE_W;
+    const toH = to.h || NODE_H;
+    const x1 = from.x + fromW / 2;
+    const y1 = from.y + fromH;
+    const x2 = to.x + toW / 2;
     const y2 = to.y;
     if (!loop) {
       const mid = (y1 + y2) / 2;
       return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
     }
     const side = from.x <= to.x ? -1 : 1;
-    const rail = side < 0 ? Math.min(from.x, to.x) - 28 : Math.max(from.x, to.x) + NODE_W + 28;
-    const startX = side < 0 ? from.x : from.x + NODE_W;
-    const endX = side < 0 ? to.x : to.x + NODE_W;
-    const startY = from.y + NODE_H / 2;
-    const endY = to.y + NODE_H / 2;
+    const rail = side < 0 ? Math.min(from.x, to.x) - 28 : Math.max(from.x, to.x) + Math.max(fromW, toW) + 28;
+    const startX = side < 0 ? from.x : from.x + fromW;
+    const endX = side < 0 ? to.x : to.x + toW;
+    const startY = from.y + fromH / 2;
+    const endY = to.y + toH / 2;
     return (
       "M " +
       startX +
@@ -237,6 +241,7 @@
   global.DTTree = {
     render: render,
     layoutProcess: layoutProcess,
+    edgePath: edgePath,
     escapeHtml: escapeHtml,
     NODE_W: NODE_W,
     NODE_H: NODE_H,
