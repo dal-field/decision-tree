@@ -6,7 +6,7 @@
     <title>Decision Tree</title>
     <meta
       name="description"
-      content="Walk and edit a decision process one card at a time."
+      content="Walk and edit a decision process one step at a time."
     />
     <meta name="theme-color" content="#fafafa" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -72,7 +72,7 @@
     <div id="app" class="app" hidden>
       <header class="topbar">
         <nav class="tabs" aria-label="Pages">
-          <button type="button" class="tab is-active" data-page="cards">Cards</button>
+          <button type="button" class="tab is-active" data-page="cards">Steps</button>
           <button type="button" class="tab" data-page="tree">Tree</button>
         </nav>
         <div class="menu-wrap">
@@ -100,7 +100,7 @@
               <button type="button" class="menu-item" id="delete-process-btn">Delete process</button>
               <button type="button" class="menu-item" id="export-btn">Export JSON</button>
               <button type="button" class="menu-item" id="import-btn">Import JSON</button>
-              <button type="button" class="menu-item danger" id="delete-card-btn">Delete this card</button>
+              <button type="button" class="menu-item danger" id="delete-card-btn">Delete this step</button>
               <button type="button" class="menu-item" id="sign-out-btn">Sign out</button>
             </div>
           </div>

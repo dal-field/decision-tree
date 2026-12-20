@@ -1,6 +1,6 @@
 # Decision Tree
 
-A static decision-tree app for walking a process one card at a time. Each card is one step: a title, a description of what takes place, and multiple-choice options.
+A static decision-tree app for walking a process one step at a time. Each step has a title, a description of what takes place, and multiple-choice options.
 
 The site is plain HTML, CSS, and JavaScript. It is hosted on GitHub Pages, including a project URL such as `https://dal-field.github.io/decision-tree/`.
 
@@ -11,16 +11,16 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Required email sign-in with a one-time code
 - Saved processes stay private to the signed-in account
 - While a saved sign-in is being checked, the app shows a loading symbol instead of the sign-in screen
-- **Cards** page: one step, with a directory-style path of the branches taken and a back arrow to the parent step
-- Edit a card’s title, description, and options in place
-- An option’s text becomes the title of the new card it leads to, and the two stay in sync
-- Choose an option with the arrow button to open the card it leads to. Enter moves to the next option, or adds another option after the last one
-- Moving between steps lifts away from the current card, travels over the path, and lands on the next card. The back arrow and the directory path use the same motion
-- On the Cards page, pinching out zooms from the current step into the Tree page. Pinching in on the Tree page zooms back to a step
-- On the Tree page, tapping a step opens that card and restores the page zoom after a pinch-zoom
+- **Steps** page: one step, with a directory-style path of the branches taken and a back arrow to the parent step
+- Edit a step’s title, description, and options in place
+- An option’s text becomes the title of the new step it leads to, and the two stay in sync
+- Choose an option with the arrow button to open the step it leads to. Enter moves to the next option, or adds another option after the last one
+- Moving between steps lifts away from the current step, travels over the path, and lands on the next step. The back arrow and the directory path use the same motion
+- On the Steps page, pinching out zooms from the current step into the Tree page. Pinching in on the Tree page zooms back to a step
+- On the Tree page, tapping a step opens that step and restores the page zoom after a pinch-zoom
 - Add options that create a new step, or link an option to an existing earlier or later step. A link to an existing step does not rename that step
 - If an option already leads to its own next step, linking that option keeps the next step in place. The next step then continues to the chosen step, including when that continuation is a loop
-- **Tree** page: the whole process from a larger view. It stays empty until a card has been filled in or an option has been added
+- **Tree** page: the whole process from a larger view. It stays empty until a step has been filled in or an option has been added
 - Process switching, JSON export, JSON import, and sign out live in the Menu
 - A new process starts with one empty step. Adding an option and following it opens the next step, titled with that option’s text
 - Processes saved in the older link shape, where an option jumped past its own next step and left that step unlinked, are reconnected when the process is loaded
