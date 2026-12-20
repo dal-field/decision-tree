@@ -22,6 +22,40 @@ body {
   color: var(--ink);
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.update-banner {
+  position: relative;
+  z-index: 50;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid #000000;
+  padding: calc(11px + env(safe-area-inset-top, 0px)) 16px 11px;
+  background: #000000;
+  color: #ffffff;
+  font-family: "Cormorant Garamond", "Palatino Linotype", Palatino, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 500;
+  font-size: 1.42rem;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.update-banner:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -4px;
+}
+
 button,
 input,
 textarea,
@@ -34,7 +68,8 @@ button {
 }
 
 .boot-screen {
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   place-items: center;
   background: var(--paper);
@@ -56,7 +91,8 @@ button {
 }
 
 .auth-screen {
-  min-height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   place-items: center;
   padding: 24px 16px;
@@ -120,7 +156,9 @@ button {
 }
 
 .app {
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
   display: flex;
   flex-direction: column;
 }
@@ -868,6 +906,7 @@ button {
 .boot-screen[hidden],
 .step-transition[hidden],
 .pinch-zoom[hidden],
+.update-banner[hidden],
 .card-toolbar[hidden],
 .auth-error[hidden],
 #auth-email-form[hidden],

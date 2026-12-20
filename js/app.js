@@ -96,6 +96,12 @@
     return saveChain;
   }
 
+  window.DTFlushSave = function () {
+    clearTimeout(saveTimer);
+    if (!auth.readSession()) return Promise.resolve();
+    return flushSave();
+  };
+
   function createSession(process) {
     return {
       processId: process ? process.id : null,
