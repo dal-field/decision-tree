@@ -12,7 +12,9 @@
   let saveChain = Promise.resolve();
   let pendingEmail = "";
   let transitioning = false;
-  const VIEWPORT_CONTENT = "width=device-width, initial-scale=1";
+  const VIEWPORT_CONTENT = "width=device-width, initial-scale=1, maximum-scale=1";
+  const PINCH_TREE_COMMIT = 0.62;
+  const PINCH_CARD_COMMIT = 0.98;
 
   const els = {
     cardsPage: document.getElementById("cards-page"),
@@ -51,8 +53,18 @@
     stepTransition: document.getElementById("step-transition"),
     leapChrome: document.getElementById("leap-chrome"),
     leapWorld: document.getElementById("leap-world"),
+    pinchZoom: document.getElementById("pinch-zoom"),
+    pinchChrome: document.getElementById("pinch-chrome"),
+    pinchWorld: document.getElementById("pinch-world"),
+    pinchCardLayer: document.getElementById("pinch-card-layer"),
     viewport: document.querySelector('meta[name="viewport"]'),
   };
+
+  let treeCamera = null;
+  let pinch = null;
+  let pinchOrigin = null;
+  let wheelTimer = null;
+  let treePan = null;
 
   function activeProcess() {
     return (
@@ -1254,13 +1266,38 @@
     }
     tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {
       resetPageZoom();
+      treeCamera = null;
       session.currentNodeId = nodeId;
       session.ended = false;
       session.endLabel = "";
       session.history = [];
       setPage("cards");
     });
-    fitTree();
+    if (treeCamera) applyTreeCamera(treeCamera);
+    else fitTree();
+  }
+
+  function clearTreeCameraStyles() {
+    if (!els.treeFit) return;
+    els.treeFit.classList.remove("is-camera");
+    els.treeFit.style.left = "";
+    els.treeFit.style.top = "";
+  }
+
+  function applyTreeCamera(camera) {
+    const canvas = els.treeCanvas;
+    const fit = els.treeFit;
+    const scroll = els.treeScroll;
+    if (!canvas || !fit || !scroll || !camera) return;
+    const width = canvas.offsetWidth || 1;
+    const height = canvas.offsetHeight || 1;
+    const scrollRect = scroll.getBoundingClientRect();
+    canvas.style.transform = "scale(" + camera.scale + ")";
+    fit.classList.add("is-camera");
+    fit.style.width = Math.ceil(width * camera.scale) + "px";
+    fit.style.height = Math.ceil(height * camera.scale) + "px";
+    fit.style.left = camera.x - scrollRect.left + "px";
+    fit.style.top = camera.y - scrollRect.top + "px";
   }
 
   function fitTree() {
@@ -1268,6 +1305,11 @@
     const fit = els.treeFit;
     const scroll = els.treeScroll;
     if (!canvas || !fit || !scroll || page !== "tree") return;
+    if (treeCamera) {
+      applyTreeCamera(treeCamera);
+      return;
+    }
+    clearTreeCameraStyles();
     canvas.style.transform = "none";
     const width = canvas.offsetWidth || 1;
     const height = canvas.offsetHeight || 1;
@@ -1322,8 +1364,9 @@
     els.cardBackBtn.disabled = !canBack;
   }
 
-  function setPage(next) {
+  function setPage(next, keepTreeCamera) {
     page = next;
+    if (next !== "tree" || !keepTreeCamera) treeCamera = null;
     closeMenu();
     render();
   }
@@ -1347,6 +1390,504 @@
     link.remove();
     URL.revokeObjectURL(url);
   }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function touchDistance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function touchCenter(a, b) {
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  function treeLayout(process) {
+    return process ? tree.layoutProcess(process) : null;
+  }
+
+  function fittedTreeCamera(process) {
+    const layout = treeLayout(process);
+    if (!layout) return null;
+    const topbar = document.querySelector(".topbar");
+    const top = topbar ? topbar.getBoundingClientRect().bottom : 54;
+    const mobile = window.innerWidth <= 640;
+    const padX = mobile ? 8 : 16;
+    const padTop = mobile ? 8 : 12;
+    const padBottom = mobile ? 12 : 16;
+    const availW = Math.max(window.innerWidth - 8, 1);
+    const availH = Math.max(window.innerHeight - top - padTop - padBottom - 8, 1);
+    const scale = Math.min(availW / layout.width, availH / layout.height, 1);
+    return { scale: scale, x: padX, y: top + padTop };
+  }
+
+  function readTreeCamera() {
+    if (treeCamera) return { scale: treeCamera.scale, x: treeCamera.x, y: treeCamera.y };
+    const canvas = els.treeCanvas;
+    const fit = els.treeFit;
+    if (!canvas || !fit || page !== "tree") return fittedTreeCamera(activeProcess());
+    const fitRect = fit.getBoundingClientRect();
+    const transform = canvas.style.transform || "";
+    const match = /scale\(([^)]+)\)/.exec(transform);
+    const scale = match ? Number(match[1]) : 1;
+    return { scale: scale || 1, x: fitRect.left, y: fitRect.top };
+  }
+
+  function cardCameraFor(process, nodeId, cardRect) {
+    const layout = treeLayout(process);
+    const pos = layout && layout.positions[nodeId];
+    if (!pos || !cardRect) return null;
+    const scale = cardRect.width / tree.NODE_W;
+    return {
+      scale: scale,
+      x: cardRect.left + cardRect.width / 2 - (pos.x + tree.NODE_W / 2) * scale,
+      y: cardRect.top + cardRect.height / 2 - (pos.y + tree.NODE_H / 2) * scale,
+    };
+  }
+
+  function nodeScreenCenter(process, nodeId, camera) {
+    const layout = treeLayout(process);
+    const pos = layout && layout.positions[nodeId];
+    if (!pos || !camera) return null;
+    return {
+      x: camera.x + (pos.x + tree.NODE_W / 2) * camera.scale,
+      y: camera.y + (pos.y + tree.NODE_H / 2) * camera.scale,
+    };
+  }
+
+  function nearestTreeNode(process, camera, point) {
+    const layout = treeLayout(process);
+    if (!layout || !camera || !point) return session.currentNodeId;
+    let bestId = session.currentNodeId;
+    let best = Infinity;
+    Object.keys(layout.positions).forEach(function (id) {
+      const center = nodeScreenCenter(process, id, camera);
+      if (!center) return;
+      const dist = Math.hypot(center.x - point.x, center.y - point.y);
+      if (dist < best) {
+        best = dist;
+        bestId = id;
+      }
+    });
+    return bestId;
+  }
+
+  function previewCardRect(nodeId, keepHistory) {
+    const process = activeProcess();
+    const previousSession = session;
+    const previousPage = page;
+    if (!keepHistory) {
+      session = {
+        processId: process.id,
+        currentNodeId: nodeId,
+        ended: false,
+        endLabel: "",
+        history: [],
+      };
+    }
+    const cardsWereHidden = els.cardsPage.hidden;
+    const treeWasHidden = els.treePage.hidden;
+    els.cardsPage.hidden = false;
+    els.treePage.hidden = true;
+    renderPath(process);
+    renderBack(process);
+    renderCard(process);
+    const card = els.cardStage.querySelector(".card");
+    const rect = card ? readRect(card) : null;
+    const clone = card && rect ? cloneCard(card, rect) : null;
+    session = previousSession;
+    page = previousPage;
+    els.cardsPage.hidden = cardsWereHidden;
+    els.treePage.hidden = treeWasHidden;
+    if (previousPage === "cards") {
+      renderPath(process);
+      renderBack(process);
+      renderCard(process);
+    }
+    return { rect: rect, clone: clone };
+  }
+
+  function pinchChromePieces() {
+    if (page === "tree") return [document.querySelector(".topbar")];
+    return [document.querySelector(".topbar"), els.path, els.cardToolbar];
+  }
+
+  function setPinchChrome(opacity) {
+    els.pinchChrome.style.opacity = String(opacity);
+    const pieces = els.pinchChrome.querySelectorAll(".leap-chrome-piece");
+    pieces.forEach(function (piece, index) {
+      if (index === 0) piece.style.opacity = "1";
+      else piece.style.opacity = String(opacity);
+    });
+    els.pinchChrome.style.opacity = "1";
+  }
+
+  function showPinchOverlay(process, focusId, cardClone) {
+    els.pinchChrome.innerHTML = "";
+    els.pinchWorld.innerHTML = "";
+    els.pinchCardLayer.innerHTML = "";
+    fillChrome(els.pinchChrome, pinchChromePieces());
+    const canvas = document.createElement("div");
+    canvas.className = "pinch-canvas tree-canvas";
+    els.pinchWorld.appendChild(canvas);
+    els.pinchZoom.hidden = false;
+    tree.render(canvas, process, focusId, function () {});
+    if (cardClone) {
+      cardClone.classList.add("leap-card");
+      els.pinchCardLayer.appendChild(cardClone);
+    }
+    els.app.classList.add("is-pinching");
+  }
+
+  function hidePinchOverlay() {
+    els.pinchZoom.hidden = true;
+    els.pinchChrome.innerHTML = "";
+    els.pinchWorld.innerHTML = "";
+    els.pinchCardLayer.innerHTML = "";
+    els.app.classList.remove("is-pinching");
+  }
+
+  function paintPinch() {
+    if (!pinch) return;
+    const process = activeProcess();
+    const canvas = els.pinchWorld.querySelector(".pinch-canvas");
+    const card = els.pinchCardLayer.querySelector(".leap-card");
+    if (!process || !canvas) return;
+    const fit = pinch.fitCamera;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = pinch.camera.scale;
+    const ratio = scale / cardScale;
+    const neighbor = ratio >= 0.94 ? 0 : clamp((0.94 - ratio) / 0.22, 0, 1);
+    const cardOpacity = pinch.forceTree || ratio <= 0.62 ? 0 : 1;
+    canvas.style.transform =
+      "translate(" + pinch.camera.x + "px, " + pinch.camera.y + "px) scale(" + scale + ")";
+    canvas.querySelectorAll(".tree-node, .start-badge").forEach(function (node) {
+      const id = node.getAttribute("data-node-id");
+      const focused = id ? id === pinch.focusId : pinch.focusId === process.startNodeId;
+      node.style.opacity = String(focused ? 1 - cardOpacity : neighbor);
+    });
+    const svg = canvas.querySelector(".tree-svg");
+    if (svg) svg.style.opacity = String(neighbor);
+    if (card && pinch.cardRect) {
+      const center = nodeScreenCenter(process, pinch.focusId, pinch.camera);
+      const blend = pinch.slotBlend;
+      const width = pinch.cardRect.width * ratio;
+      const height = pinch.cardRect.height * ratio;
+      const slotX = pinch.cardRect.left + pinch.cardRect.width / 2;
+      const slotY = pinch.cardRect.top + pinch.cardRect.height / 2;
+      const cx = lerp(center.x, slotX, blend);
+      const cy = lerp(center.y, slotY, blend);
+      const drawW = lerp(width, pinch.cardRect.width, blend);
+      const drawH = lerp(height, pinch.cardRect.height, blend);
+      card.style.left = cx - drawW / 2 + "px";
+      card.style.top = cy - drawH / 2 + "px";
+      card.style.width = pinch.cardRect.width + "px";
+      card.style.height = pinch.cardRect.height + "px";
+      card.style.transform = "scale(" + drawW / pinch.cardRect.width + ")";
+      card.style.opacity = String(cardOpacity);
+    }
+    setPinchChrome(1 - neighbor);
+    const treeTab = els.pinchChrome.querySelector('[data-page="tree"]');
+    const cardsTab = els.pinchChrome.querySelector('[data-page="cards"]');
+    if (treeTab && cardsTab) {
+      const onTree = cardOpacity < 0.5;
+      treeTab.classList.toggle("is-active", onTree);
+      cardsTab.classList.toggle("is-active", !onTree);
+    }
+    pinch.fitScale = fit.scale;
+  }
+
+  function cameraFromPinch(startCamera, startCenter, startDist, center, dist, minScale, maxScale) {
+    const ratio = startDist > 0 ? dist / startDist : 1;
+    const scale = clamp(startCamera.scale * ratio, minScale, maxScale);
+    const worldX = (startCenter.x - startCamera.x) / startCamera.scale;
+    const worldY = (startCenter.y - startCamera.y) / startCamera.scale;
+    return {
+      scale: scale,
+      x: center.x - worldX * scale,
+      y: center.y - worldY * scale,
+    };
+  }
+
+  function slotBlendFor(scale, cardScale, zoomingIn) {
+    if (!zoomingIn) return scale >= cardScale * 0.995 ? 1 : 0;
+    const start = cardScale * 0.78;
+    if (scale <= start) return 0;
+    return clamp((scale - start) / (cardScale - start), 0, 1);
+  }
+
+  function blendedCamera(fingerCamera, cardCamera, blend) {
+    if (!blend) return fingerCamera;
+    return {
+      scale: lerp(fingerCamera.scale, cardCamera.scale, blend),
+      x: lerp(fingerCamera.x, cardCamera.x, blend),
+      y: lerp(fingerCamera.y, cardCamera.y, blend),
+    };
+  }
+
+  function beginPinch(center, dist) {
+    if (pinch || transitioning || !els.modalBackdrop.hidden || !els.app || els.app.hidden) return false;
+    const process = activeProcess();
+    if (!process || !processHasCreatedCards(process) || session.ended) return false;
+    const fitCamera = fittedTreeCamera(process);
+    if (!fitCamera) return false;
+    els.app.classList.add("is-pinching");
+
+    let focusId = session.currentNodeId;
+    let cardRect = null;
+    let cardClone = null;
+    let startCamera = null;
+    let keepHistory = true;
+
+    if (page === "cards") {
+      const card = els.cardStage.querySelector(".card");
+      if (!card) return false;
+      cardRect = readRect(card);
+      cardClone = cloneCard(card, cardRect);
+      startCamera = cardCameraFor(process, focusId, cardRect);
+      pinchOrigin = {
+        nodeId: focusId,
+        history: session.history.slice(),
+        ended: session.ended,
+        endLabel: session.endLabel,
+      };
+    } else if (page === "tree") {
+      startCamera = readTreeCamera();
+      focusId = nearestTreeNode(process, startCamera, center);
+      keepHistory = Boolean(pinchOrigin && pinchOrigin.nodeId === focusId);
+      const preview = previewCardRect(focusId, keepHistory);
+      cardRect = preview.rect;
+      cardClone = preview.clone;
+    } else {
+      els.app.classList.remove("is-pinching");
+      return false;
+    }
+
+    const cardCam = cardCameraFor(process, focusId, cardRect);
+    if (!startCamera || !cardCam || !cardRect) {
+      els.app.classList.remove("is-pinching");
+      return false;
+    }
+    pinch = {
+      focusId: focusId,
+      keepHistory: keepHistory,
+      cardRect: cardRect,
+      cardCamera: cardCam,
+      fitCamera: fitCamera,
+      startCamera: startCamera,
+      startCenter: center,
+      startDist: dist,
+      camera: startCamera,
+      fingerCamera: startCamera,
+      slotBlend: page === "cards" ? 1 : 0,
+      fromPage: page,
+      fitScale: fitCamera.scale,
+    };
+    showPinchOverlay(process, focusId, cardClone);
+    paintPinch();
+    return true;
+  }
+
+  function updatePinch(center, dist) {
+    if (!pinch) return;
+    const maxScale = pinch.cardCamera.scale;
+    const minScale = Math.min(pinch.fitCamera.scale, pinch.startCamera.scale);
+    const finger = cameraFromPinch(
+      pinch.startCamera,
+      pinch.startCenter,
+      pinch.startDist,
+      center,
+      dist,
+      minScale,
+      maxScale
+    );
+    const zoomingIn = finger.scale > pinch.startCamera.scale + 0.001 || pinch.fromPage === "tree";
+    const blend = slotBlendFor(finger.scale, maxScale, pinch.fromPage === "tree" || finger.scale >= pinch.startCamera.scale);
+    pinch.fingerCamera = finger;
+    pinch.slotBlend = pinch.fromPage === "cards" && finger.scale < pinch.startCamera.scale ? 0 : blend;
+    if (pinch.fromPage === "cards" && finger.scale >= pinch.startCamera.scale * 0.995) pinch.slotBlend = 1;
+    pinch.camera = blendedCamera(finger, pinch.cardCamera, pinch.slotBlend);
+    paintPinch();
+  }
+
+  function landOnTree(camera) {
+    if (pinch) {
+      pinch.forceTree = true;
+      paintPinch();
+    }
+    treeCamera = { scale: camera.scale, x: camera.x, y: camera.y };
+    setPage("tree", true);
+    hidePinchOverlay();
+    pinch = null;
+  }
+
+  function landOnCards() {
+    const process = activeProcess();
+    if (pinch && pinch.keepHistory && pinchOrigin && pinchOrigin.nodeId === pinch.focusId) {
+      session.currentNodeId = pinchOrigin.nodeId;
+      session.history = pinchOrigin.history.slice();
+      session.ended = pinchOrigin.ended;
+      session.endLabel = pinchOrigin.endLabel;
+    } else if (pinch) {
+      session.currentNodeId = pinch.focusId;
+      session.ended = false;
+      session.endLabel = "";
+      session.history = [];
+    }
+    treeCamera = null;
+    setPage("cards");
+    hidePinchOverlay();
+    pinch = null;
+    if (process) render();
+  }
+
+  function settlePinch(targetCamera, thenLand) {
+    if (!pinch) return;
+    if (prefersReducedMotion()) {
+      pinch.camera = targetCamera;
+      pinch.slotBlend = thenLand === "cards" ? 1 : 0;
+      paintPinch();
+      if (thenLand === "cards") landOnCards();
+      else landOnTree(targetCamera);
+      return;
+    }
+    const from = {
+      scale: pinch.camera.scale,
+      x: pinch.camera.x,
+      y: pinch.camera.y,
+    };
+    const fromBlend = pinch.slotBlend;
+    const toBlend = thenLand === "cards" ? 1 : 0;
+    const started = performance.now();
+    const duration = 160;
+    function frame(now) {
+      if (!pinch) return;
+      const t = Math.min(1, (now - started) / duration);
+      const eased = easeInOutCubic(t);
+      pinch.camera = {
+        scale: lerp(from.scale, targetCamera.scale, eased),
+        x: lerp(from.x, targetCamera.x, eased),
+        y: lerp(from.y, targetCamera.y, eased),
+      };
+      pinch.slotBlend = lerp(fromBlend, toBlend, eased);
+      paintPinch();
+      if (t < 1) {
+        window.requestAnimationFrame(frame);
+        return;
+      }
+      if (thenLand === "cards") landOnCards();
+      else landOnTree(targetCamera);
+    }
+    window.requestAnimationFrame(frame);
+  }
+
+  function finishPinch() {
+    if (!pinch) return;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = pinch.fingerCamera.scale;
+    if (pinch.fromPage === "cards") {
+      if (scale >= cardScale * PINCH_TREE_COMMIT) {
+        settlePinch(pinch.cardCamera, "cards");
+        return;
+      }
+      landOnTree(pinch.fingerCamera);
+      return;
+    }
+    if (scale >= cardScale * PINCH_CARD_COMMIT) {
+      settlePinch(pinch.cardCamera, "cards");
+      return;
+    }
+    if (pinch.slotBlend > 0.02 || scale > cardScale * 0.62) {
+      settlePinch(pinch.fingerCamera, "tree");
+      return;
+    }
+    landOnTree(pinch.fingerCamera);
+  }
+
+  function activeTouches(event) {
+    return Array.prototype.map.call(event.touches, function (touch) {
+      return { x: touch.clientX, y: touch.clientY, id: touch.identifier };
+    });
+  }
+
+  function onTouchStart(event) {
+    if (event.touches.length !== 2) return;
+    const points = activeTouches(event);
+    if (beginPinch(touchCenter(points[0], points[1]), touchDistance(points[0], points[1]))) {
+      event.preventDefault();
+    }
+  }
+
+  function onTouchMove(event) {
+    if (!pinch || event.touches.length < 2) return;
+    const points = activeTouches(event);
+    updatePinch(touchCenter(points[0], points[1]), touchDistance(points[0], points[1]));
+    event.preventDefault();
+  }
+
+  function onTouchEnd(event) {
+    if (!pinch) return;
+    if (event.touches.length >= 2) return;
+    finishPinch();
+  }
+
+  function onWheel(event) {
+    if (!event.ctrlKey) return;
+    if (transitioning || els.app.hidden) return;
+    event.preventDefault();
+    const center = { x: event.clientX, y: event.clientY };
+    if (!pinch) {
+      if (!beginPinch(center, 100)) return;
+    }
+    const nextDist = pinch.startDist * Math.exp(-event.deltaY * 0.01);
+    updatePinch(center, nextDist);
+    pinch.startDist = nextDist;
+    pinch.startCenter = center;
+    pinch.startCamera = pinch.fingerCamera;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(finishPinch, 140);
+  }
+
+  function onTreePointerDown(event) {
+    if (page !== "tree" || !treeCamera || pinch) return;
+    if (event.target.closest(".tree-node, .start-badge")) return;
+    treePan = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      cameraX: treeCamera.x,
+      cameraY: treeCamera.y,
+    };
+    els.treeScroll.setPointerCapture(event.pointerId);
+    els.treeScroll.classList.add("is-panning");
+  }
+
+  function onTreePointerMove(event) {
+    if (!treePan || event.pointerId !== treePan.id || !treeCamera) return;
+    treeCamera.x = treePan.cameraX + (event.clientX - treePan.x);
+    treeCamera.y = treePan.cameraY + (event.clientY - treePan.y);
+    applyTreeCamera(treeCamera);
+  }
+
+  function onTreePointerUp(event) {
+    if (!treePan || event.pointerId !== treePan.id) return;
+    treePan = null;
+    els.treeScroll.classList.remove("is-panning");
+  }
+
+  document.addEventListener("touchstart", onTouchStart, { passive: false });
+  document.addEventListener("touchmove", onTouchMove, { passive: false });
+  document.addEventListener("touchend", onTouchEnd);
+  document.addEventListener("touchcancel", onTouchEnd);
+  document.addEventListener("gesturestart", function (event) {
+    event.preventDefault();
+  });
+  window.addEventListener("wheel", onWheel, { passive: false });
+  els.treeScroll.addEventListener("pointerdown", onTreePointerDown);
+  els.treeScroll.addEventListener("pointermove", onTreePointerMove);
+  els.treeScroll.addEventListener("pointerup", onTreePointerUp);
+  els.treeScroll.addEventListener("pointercancel", onTreePointerUp);
 
   document.querySelectorAll(".tab").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -1522,7 +2063,14 @@
   });
 
   window.addEventListener("resize", function () {
-    if (page === "tree") fitTree();
+    if (page !== "tree") return;
+    if (treeCamera) {
+      const fitted = fittedTreeCamera(activeProcess());
+      if (fitted && treeCamera.scale < fitted.scale) treeCamera.scale = fitted.scale;
+      applyTreeCamera(treeCamera);
+      return;
+    }
+    fitTree();
   });
 
   function setAuthError(el, message) {
