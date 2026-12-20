@@ -1028,6 +1028,7 @@
 
     const card = els.cardStage.querySelector(".card");
     tree.applyNodeLook(card, node);
+    applyOptionLooks(process, node, card);
     bindStepColors(process, node, card);
 
     const titleInput = document.getElementById("card-title");
@@ -1100,6 +1101,24 @@
         addOption(process, node);
       });
     }
+  }
+
+  function destinationNode(process, option) {
+    if (!process || !option || !option.targetNodeId) return null;
+    return process.nodes[option.targetNodeId] || null;
+  }
+
+  function applyOptionLooks(process, node, card) {
+    if (!process || !node || !card) return;
+    node.options.forEach(function (option) {
+      const row = card.querySelector('[data-option-row="' + option.id + '"]');
+      if (!row) return;
+      const dest = destinationNode(process, option);
+      const body = row.querySelector(".option-body");
+      const go = row.querySelector(".option-go");
+      tree.applyNodeLook(body, dest);
+      tree.applyNodeLook(go, dest);
+    });
   }
 
   function colorSwatchHex(palette, value, fallback) {
@@ -1832,6 +1851,7 @@
       card.querySelectorAll(".option-body, .option-label, .option-list, .option-row, .option-go").forEach(function (el) {
         el.removeAttribute("style");
       });
+      applyOptionLooks(process, focusNode, card);
       return;
     }
     const faceScale = pinch.cardRect.width / tree.NODE_W;
@@ -1896,24 +1916,29 @@
       el.style.display = chromeFade < 0.02 ? "none" : "";
       el.style.opacity = String(chromeFade);
     });
-    card.querySelectorAll(".option-body").forEach(function (el) {
-      if (card.classList.contains("has-custom-border") && chromeFade >= 0.02) {
-        el.style.borderColor = "";
-      } else {
-        el.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+    card.querySelectorAll(".option-row").forEach(function (row) {
+      const optionId = row.getAttribute("data-option-row");
+      const option = focusNode && focusNode.options.find(function (item) {
+        return item.id === optionId;
+      });
+      const dest = destinationNode(process, option);
+      const body = row.querySelector(".option-body");
+      const go = row.querySelector(".option-go");
+      tree.applyNodeLook(body, dest);
+      tree.applyNodeLook(go, dest);
+      if (body) {
+        if (!(body.classList.contains("has-custom-border") && chromeFade >= 0.02)) {
+          body.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+        }
+        if (chromeFade < 0.02) body.style.background = "transparent";
+        body.style.padding = chromeFade < 0.5 ? "0px" : "";
       }
-      el.style.background = chromeFade < 0.02 ? "transparent" : "";
-      el.style.padding = chromeFade < 0.5 ? "0px" : "";
-    });
-    card.querySelectorAll(".option-go").forEach(function (el) {
-      if (chromeFade < 0.02) {
-        el.style.borderColor = "transparent";
-        el.style.background = "transparent";
-        el.style.boxShadow = "none";
-      } else {
-        el.style.borderColor = "";
-        el.style.background = "";
-        el.style.boxShadow = "";
+      if (go) {
+        if (chromeFade < 0.02) {
+          go.style.borderColor = "transparent";
+          go.style.background = "transparent";
+          go.style.boxShadow = "none";
+        }
       }
     });
     const list = card.querySelector(".option-list");
