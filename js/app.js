@@ -1989,6 +1989,17 @@
     } else if (badge) {
       badge.style.opacity = String(neighbor);
     }
+    canvas.querySelectorAll(".end-badge").forEach(function (endBadge) {
+      const endId = endBadge.getAttribute("data-node-id");
+      if (focusLayout && endId === pinch.focusId) {
+        const endW = endBadge.offsetWidth;
+        endBadge.style.left = focusLayout.x + (focusLayout.w - endW) / 2 + "px";
+        endBadge.style.top = focusLayout.y + focusLayout.h + 14 + "px";
+        endBadge.style.opacity = String(nodeLook);
+        return;
+      }
+      endBadge.style.opacity = String(neighbor);
+    });
     if (focusLayout) paintPinchEdges(canvas, process, focusLayout);
     const svg = canvas.querySelector(".tree-svg");
     if (svg) svg.style.opacity = String(neighbor);
@@ -2275,7 +2286,7 @@
       cameraX: treeCamera ? treeCamera.x : 0,
       cameraY: treeCamera ? treeCamera.y : 0,
       moved: false,
-      hit: event.target.closest(".tree-node, .start-badge"),
+      hit: event.target.closest(".tree-node, .start-badge, .end-badge"),
     };
     window.addEventListener("pointermove", onTreePointerMove);
     window.addEventListener("pointerup", onTreePointerUp);

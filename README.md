@@ -23,6 +23,7 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Add options that create a new step, or link an option to an existing earlier or later step. A link to an existing step does not rename that step
 - If an option already leads to its own next step, linking that option keeps the next step in place. The next step then continues to the chosen step, including when that continuation is a loop
 - **Tree** page: the whole process from a larger view. It stays empty until a step has been filled in or an option has been added
+- In Tree view, a shown step with no options gets a red End badge below it, including the start step
 - Process switching, JSON export, JSON import, and sign out live in the Menu
 - A new process starts with one empty step. Adding an option and following it opens the next step, titled with that option’s text
 - Processes saved in the older link shape, where an option jumped past its own next step and left that step unlinked, are reconnected when the process is loaded
