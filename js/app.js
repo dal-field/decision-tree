@@ -317,10 +317,6 @@
     }, 80);
   }
 
-  function easeOutCubic(t) {
-    return 1 - Math.pow(1 - t, 3);
-  }
-
   function easeInOutCubic(t) {
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
@@ -404,16 +400,20 @@
       "translate(" + camera.x + "px, " + camera.y + "px) scale(" + camera.scale + ")";
   }
 
+  function leapProgress(t) {
+    return easeInOutCubic(Math.min(1, Math.max(0, t)));
+  }
+
   function leapAltitude(t) {
-    if (t < 0.30) return easeOutCubic(t / 0.30);
-    if (t < 0.58) return 1;
-    return 1 - easeInOutCubic((t - 0.58) / 0.42);
+    return Math.sin(Math.PI * leapProgress(t));
   }
 
   function leapTravel(t) {
-    if (t < 0.26) return 0;
-    if (t > 0.62) return 1;
-    return easeInOutCubic((t - 0.26) / 0.36);
+    return 0.5 - 0.5 * Math.cos(Math.PI * leapProgress(t));
+  }
+
+  function leapShown(alt) {
+    return Math.min(1, Math.max(0, alt));
   }
 
   function copyFieldValues(source, clone) {
@@ -555,25 +555,6 @@
     clone.style.transformOrigin = "top left";
   }
 
-  function placeScaledCard(clone, fullRect, screenRect) {
-    const scale = screenRect.width / Math.max(fullRect.width, 1);
-    clone.style.left = screenRect.left + "px";
-    clone.style.top = screenRect.top + "px";
-    clone.style.width = fullRect.width + "px";
-    clone.style.height = fullRect.height + "px";
-    clone.style.transformOrigin = "top left";
-    clone.style.transform = Math.abs(scale - 1) < 0.001 ? "none" : "scale(" + scale + ")";
-  }
-
-  function lerpRect(a, b, t) {
-    return {
-      left: lerp(a.left, b.left, t),
-      top: lerp(a.top, b.top, t),
-      width: lerp(a.width, b.width, t),
-      height: lerp(a.height, b.height, t),
-    };
-  }
-
   function clearLeap() {
     els.stepTransition.hidden = true;
     els.leapChrome.innerHTML = "";
@@ -625,48 +606,51 @@
       applyLeapCamera({ scale: 1, x: 0, y: 0 });
 
       fadeChrome(els.leapChrome, 1, 0, 120).then(function () {
+        applyChange();
+        render();
+        const destCard = els.cardStage.querySelector(".card");
+        const destRect = destCard ? readRect(destCard) : sourceRect;
+        const destClone = destCard ? cloneCard(destCard, destRect) : sourceClone;
         sourceClone.remove();
+        els.leapWorld.innerHTML = "";
+        placeScreenCard(sourceClone, sourceRect);
+        placeScreenCard(destClone, destRect);
+        destClone.style.opacity = "0";
         els.leapWorld.appendChild(sourceClone);
-        placeBox(sourceClone, { x: 0, y: 0, width: sourceRect.width, height: sourceRect.height });
-        applyLeapCamera(cameraMatchingRect({ x: 0, y: 0, width: sourceRect.width, height: sourceRect.height }, sourceRect));
+        els.leapWorld.appendChild(destClone);
+        fillChrome(els.leapChrome, currentChromePieces());
+        els.leapChrome.style.opacity = "0";
+        applyLeapCamera({ scale: 1, x: 0, y: 0 });
 
         const duration = 720;
         const started = performance.now();
-        let landed = false;
-        let destClone = null;
-        let destRect = null;
-        let destCard = null;
+
+        function placeAirCard(clone, rect, alt) {
+          const scale = lerp(1, 0.62, alt);
+          clone.style.left = rect.left + (rect.width * (1 - scale)) / 2 + "px";
+          clone.style.top = rect.top + (rect.height * (1 - scale)) / 2 - alt * 36 + "px";
+          clone.style.width = rect.width + "px";
+          clone.style.height = rect.height + "px";
+          clone.style.transform = "scale(" + scale + ")";
+          clone.style.transformOrigin = "top left";
+        }
 
         function frame(now) {
           const t = Math.min(1, (now - started) / duration);
           const alt = leapAltitude(t);
-          if (!landed && t >= 0.46) {
-            landed = true;
-            applyChange();
-            render();
-            destCard = els.cardStage.querySelector(".card");
-            destRect = destCard ? readRect(destCard) : sourceRect;
-            destClone = destCard ? cloneCard(destCard, destRect) : sourceClone;
-            els.leapWorld.innerHTML = "";
-            els.leapWorld.appendChild(destClone);
-            fillChrome(els.leapChrome, currentChromePieces());
-            els.leapChrome.style.opacity = "0";
-          }
-          const active = destClone || sourceClone;
-          const rect = destRect || sourceRect;
-          const scale = lerp(1, 0.62, alt);
-          active.style.left = rect.left + (rect.width * (1 - scale)) / 2 + "px";
-          active.style.top = rect.top + (rect.height * (1 - scale)) / 2 - alt * 36 + "px";
-          active.style.transform = "scale(" + scale + ")";
-          active.style.transformOrigin = "top left";
+          const shown = leapShown(alt);
+          placeAirCard(sourceClone, sourceRect, alt);
+          placeAirCard(destClone, destRect, alt);
+          sourceClone.style.opacity = String(t < 0.5 ? 1 : shown);
+          destClone.style.opacity = String(t < 0.5 ? shown : 1);
           if (t < 1) {
             window.requestAnimationFrame(frame);
             return;
           }
-          const landedRect = destCard ? readRect(destCard) : destRect || sourceRect;
-          const landedClone = destClone || sourceClone;
-          placeScreenCard(landedClone, landedRect);
-          els.stepTransition.appendChild(landedClone);
+          const landedRect = destCard ? readRect(destCard) : destRect;
+          placeScreenCard(destClone, landedRect);
+          destClone.style.opacity = "1";
+          els.stepTransition.appendChild(destClone);
           els.leapWorld.innerHTML = "";
           fadeChrome(els.leapChrome, 0, 1, 120).then(function () {
             clearLeap();
@@ -763,7 +747,23 @@
       const airBox = expandRect(unionBox(fromBox, toBox), 28);
       const airToCam = cameraFitRect(expandRect(toBox, 72), viewW, viewH, airPad);
       const airBothCam = cameraFitRect(airBox, viewW, viewH, airPad);
-      const endCam = cameraMatchingRect(toBox, destRect);
+      const airScale = Math.min(airBothCam.scale, airToCam.scale);
+      const fromCenter = {
+        x: fromBox.x + fromBox.width / 2,
+        y: fromBox.y + fromBox.height / 2,
+      };
+      const toCenter = {
+        x: toBox.x + toBox.width / 2,
+        y: toBox.y + toBox.height / 2,
+      };
+      const fromScreen = {
+        x: sourceRect.left + sourceRect.width / 2,
+        y: sourceRect.top + sourceRect.height / 2,
+      };
+      const toScreen = {
+        x: destRect.left + destRect.width / 2,
+        y: destRect.top + destRect.height / 2,
+      };
       const duration = 860;
 
       fadeChrome(els.leapChrome, 1, 0, 120).then(function () {
@@ -784,61 +784,28 @@
         applyLeapCamera(startCam);
 
         const started = performance.now();
-        let screenFinish = null;
         frame(started);
 
         function frame(now) {
           const t = Math.min(1, (now - started) / duration);
-          const alt = leapAltitude(t);
           const travel = leapTravel(t);
-          const land = t < 0.58 ? 0 : easeInOutCubic((t - 0.58) / 0.42);
+          const alt = leapAltitude(t);
+          const scale = lerp(1, airScale, alt);
+          const focusX = lerp(fromCenter.x, toCenter.x, travel);
+          const focusY = lerp(fromCenter.y, toCenter.y, travel);
+          const screenX = lerp(fromScreen.x, toScreen.x, travel);
+          const screenY = lerp(fromScreen.y, toScreen.y, travel);
+          applyLeapCamera({
+            scale: scale,
+            x: screenX - focusX * scale,
+            y: screenY - focusY * scale,
+          });
 
-          if (!screenFinish && land >= 0.78) {
-            const current = destClone.getBoundingClientRect();
-            screenFinish = {
-              from: {
-                left: current.left,
-                top: current.top,
-                width: current.width,
-                height: current.height,
-              },
-              started: now,
-            };
-            destClone.style.opacity = "1";
-            els.stepTransition.appendChild(destClone);
-            els.leapWorld.style.visibility = "hidden";
-          }
-
-          if (screenFinish) {
-            const target = readRect(destCard);
-            const u = Math.min(1, (now - screenFinish.started) / 150);
-            const screenRect = lerpRect(screenFinish.from, target, easeOutCubic(u));
-            if (u < 1) placeScaledCard(destClone, target, screenRect);
-            else placeScreenCard(destClone, target);
-            els.leapChrome.style.opacity = "0";
-            destChrome.style.opacity = "0";
-            if (u < 1) {
-              window.requestAnimationFrame(frame);
-              return;
-            }
-            fadeChrome(destChrome, 0, 1, 120).then(function () {
-              destChrome.remove();
-              clearLeap();
-              resolve();
-            });
-            return;
-          }
-
-          const airCam = lerpCamera(airBothCam, airToCam, travel);
-          const groundCam = lerpCamera(startCam, endCam, travel);
-          applyLeapCamera(lerpCamera(groundCam, airCam, alt));
-
-          const reveal = Math.max(0, (alt - 0.52) / 0.36);
-          const leave = land <= 0 ? 1 : Math.max(0, 1 - land / 0.26);
-          sourceClone.style.opacity = String(leave);
-          destClone.style.opacity = land > 0 ? "1" : String(Math.min(1, reveal));
+          const shown = leapShown(alt);
+          sourceClone.style.opacity = String(t < 0.5 ? 1 : shown);
+          destClone.style.opacity = String(t < 0.5 ? shown : 1);
           els.leapWorld.querySelectorAll(".leap-node, .leap-edges").forEach(function (el) {
-            el.style.opacity = String(Math.min(1, reveal) * leave);
+            el.style.opacity = String(shown);
           });
           els.leapChrome.style.opacity = "0";
           destChrome.style.opacity = "0";
