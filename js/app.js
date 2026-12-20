@@ -1829,7 +1829,7 @@
       if (title) title.removeAttribute("style");
       const desc = card.querySelector(".card-description");
       if (desc) desc.removeAttribute("style");
-      card.querySelectorAll(".option-body, .option-label, .option-list, .option-row").forEach(function (el) {
+      card.querySelectorAll(".option-body, .option-label, .option-list, .option-row, .option-go").forEach(function (el) {
         el.removeAttribute("style");
       });
       return;
@@ -1897,9 +1897,24 @@
       el.style.opacity = String(chromeFade);
     });
     card.querySelectorAll(".option-body").forEach(function (el) {
-      el.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+      if (card.classList.contains("has-custom-border") && chromeFade >= 0.02) {
+        el.style.borderColor = "";
+      } else {
+        el.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+      }
       el.style.background = chromeFade < 0.02 ? "transparent" : "";
       el.style.padding = chromeFade < 0.5 ? "0px" : "";
+    });
+    card.querySelectorAll(".option-go").forEach(function (el) {
+      if (chromeFade < 0.02) {
+        el.style.borderColor = "transparent";
+        el.style.background = "transparent";
+        el.style.boxShadow = "none";
+      } else {
+        el.style.borderColor = "";
+        el.style.background = "";
+        el.style.boxShadow = "";
+      }
     });
     const list = card.querySelector(".option-list");
     if (list) {

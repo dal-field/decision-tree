@@ -663,6 +663,25 @@ button {
   background: #f0f0f0;
 }
 
+.card.has-custom-background .option-body,
+.card.has-custom-background .option-go {
+  background: var(--step-bg);
+}
+
+.card.has-custom-border .option-body,
+.card.has-custom-border .option-go {
+  border-color: var(--step-glow);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--step-glow) 40%, transparent),
+    0 0 8px 1px color-mix(in srgb, var(--step-glow) 38%, transparent);
+}
+
+.card.has-custom-background .option-go:hover,
+.card.has-custom-background .option-link:hover,
+.card.has-custom-background .option-remove:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
 .add-option {
   margin-top: 12px;
   padding-left: 4px;
