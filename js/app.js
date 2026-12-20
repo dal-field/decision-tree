@@ -405,15 +405,15 @@
   }
 
   function leapAltitude(t) {
-    if (t < 0.32) return easeOutCubic(t / 0.32);
-    if (t < 0.60) return 1;
-    return 1 - easeInOutCubic((t - 0.60) / 0.40);
+    if (t < 0.30) return easeOutCubic(t / 0.30);
+    if (t < 0.58) return 1;
+    return 1 - easeInOutCubic((t - 0.58) / 0.42);
   }
 
   function leapTravel(t) {
-    if (t < 0.28) return 0;
-    if (t > 0.70) return 1;
-    return easeInOutCubic((t - 0.28) / 0.42);
+    if (t < 0.26) return 0;
+    if (t > 0.62) return 1;
+    return easeInOutCubic((t - 0.26) / 0.36);
   }
 
   function copyFieldValues(source, clone) {
@@ -715,10 +715,10 @@
       const viewH = window.innerHeight;
       const airPad = 36;
       const airBox = expandRect(unionBox(fromBox, toBox), 28);
-      const airToCam = cameraFitRect(expandRect(toBox, 54), viewW, viewH, airPad);
+      const airToCam = cameraFitRect(expandRect(toBox, 72), viewW, viewH, airPad);
       const airBothCam = cameraFitRect(airBox, viewW, viewH, airPad);
       const endCam = cameraMatchingRect(toBox, destRect);
-      const duration = 860;
+      const duration = 920;
       const started = performance.now();
       frame(started);
 
@@ -726,20 +726,22 @@
         const t = Math.min(1, (now - started) / duration);
         const alt = leapAltitude(t);
         const travel = leapTravel(t);
-        const airCam = lerpCamera(airBothCam, airToCam, travel * 0.28);
+        const airCam = lerpCamera(airBothCam, airToCam, travel);
         const groundCam = lerpCamera(startCam, endCam, travel);
         applyLeapCamera(lerpCamera(groundCam, airCam, alt));
 
-        const land = t < 0.60 ? 0 : easeInOutCubic((t - 0.60) / 0.40);
-        const reveal = Math.max(0, (alt - 0.42) / 0.4);
-        const leave = land <= 0 ? 1 : Math.max(0, 1 - land / 0.38);
+        const land = t < 0.58 ? 0 : easeInOutCubic((t - 0.58) / 0.42);
+        const reveal = Math.max(0, (alt - 0.52) / 0.36);
+        const leave = land <= 0 ? 1 : Math.max(0, 1 - land / 0.26);
         sourceClone.style.opacity = String(leave);
         destClone.style.opacity = land > 0 ? "1" : String(Math.min(1, reveal));
         els.leapWorld.querySelectorAll(".leap-node, .leap-edges").forEach(function (el) {
           el.style.opacity = String(Math.min(1, reveal) * leave);
         });
-        els.leapChrome.style.opacity = String(Math.max(0, 1 - Math.max(0, alt - 0.06) / 0.72) * (1 - land));
-        destChrome.style.opacity = String(land);
+        els.leapChrome.style.opacity = String(
+          Math.max(0, 1 - Math.max(0, alt - 0.04) / 0.5) * (1 - Math.min(1, land / 0.2))
+        );
+        destChrome.style.opacity = String(land <= 0.7 ? 0 : easeOutCubic((land - 0.7) / 0.3));
 
         if (t < 1) {
           window.requestAnimationFrame(frame);

@@ -332,8 +332,13 @@ button {
 }
 
 .leap-world {
+  z-index: 1;
   transform-origin: 0 0;
   will-change: transform;
+}
+
+.leap-chrome {
+  z-index: 2;
 }
 
 .leap-chrome-piece {
