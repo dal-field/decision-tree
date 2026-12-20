@@ -13,6 +13,7 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - While a saved sign-in is being checked, the app shows a loading symbol instead of the sign-in screen
 - **Steps** page: one step, with a directory-style path of the branches taken and a back arrow to the parent step
 - Edit a step’s title, description, and options in place
+- Each step can use its own border color and background color. A border other than the default black glows. Colors stay with the saved process, including Tree view, export, import, and duplicate
 - An option’s text becomes the title of the new step it leads to, and the two stay in sync
 - Choose an option with the arrow button to open the step it leads to. Enter moves to the next option, or adds another option after the last one
 - Moving between steps lifts away from the current step, travels over the path, and lands on the next step. The back arrow and the directory path use the same motion
