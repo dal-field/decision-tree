@@ -12,7 +12,9 @@
   let saveChain = Promise.resolve();
   let pendingEmail = "";
   let transitioning = false;
-  const VIEWPORT_CONTENT = "width=device-width, initial-scale=1";
+  const VIEWPORT_CONTENT = "width=device-width, initial-scale=1, maximum-scale=1";
+  const PINCH_TREE_COMMIT = 0.62;
+  const PINCH_CARD_COMMIT = 0.98;
 
   const els = {
     cardsPage: document.getElementById("cards-page"),
@@ -51,8 +53,18 @@
     stepTransition: document.getElementById("step-transition"),
     leapChrome: document.getElementById("leap-chrome"),
     leapWorld: document.getElementById("leap-world"),
+    pinchZoom: document.getElementById("pinch-zoom"),
+    pinchChrome: document.getElementById("pinch-chrome"),
+    pinchWorld: document.getElementById("pinch-world"),
+    pinchCardLayer: document.getElementById("pinch-card-layer"),
     viewport: document.querySelector('meta[name="viewport"]'),
   };
+
+  let treeCamera = null;
+  let pinch = null;
+  let pinchOrigin = null;
+  let wheelTimer = null;
+  let treePan = null;
 
   function activeProcess() {
     return (
@@ -1254,13 +1266,38 @@
     }
     tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {
       resetPageZoom();
+      treeCamera = null;
       session.currentNodeId = nodeId;
       session.ended = false;
       session.endLabel = "";
       session.history = [];
       setPage("cards");
     });
-    fitTree();
+    if (treeCamera) applyTreeCamera(treeCamera);
+    else fitTree();
+  }
+
+  function clearTreeCameraStyles() {
+    if (!els.treeFit) return;
+    els.treeFit.classList.remove("is-camera");
+    els.treeFit.style.left = "";
+    els.treeFit.style.top = "";
+  }
+
+  function applyTreeCamera(camera) {
+    const canvas = els.treeCanvas;
+    const fit = els.treeFit;
+    const scroll = els.treeScroll;
+    if (!canvas || !fit || !scroll || !camera) return;
+    const width = canvas.offsetWidth || 1;
+    const height = canvas.offsetHeight || 1;
+    const scrollRect = scroll.getBoundingClientRect();
+    canvas.style.transform = "scale(" + camera.scale + ")";
+    fit.classList.add("is-camera");
+    fit.style.width = Math.ceil(width * camera.scale) + "px";
+    fit.style.height = Math.ceil(height * camera.scale) + "px";
+    fit.style.left = camera.x - scrollRect.left + "px";
+    fit.style.top = camera.y - scrollRect.top + "px";
   }
 
   function fitTree() {
@@ -1268,6 +1305,11 @@
     const fit = els.treeFit;
     const scroll = els.treeScroll;
     if (!canvas || !fit || !scroll || page !== "tree") return;
+    if (treeCamera) {
+      applyTreeCamera(treeCamera);
+      return;
+    }
+    clearTreeCameraStyles();
     canvas.style.transform = "none";
     const width = canvas.offsetWidth || 1;
     const height = canvas.offsetHeight || 1;
@@ -1322,8 +1364,9 @@
     els.cardBackBtn.disabled = !canBack;
   }
 
-  function setPage(next) {
+  function setPage(next, keepTreeCamera) {
     page = next;
+    if (next !== "tree" || !keepTreeCamera) treeCamera = null;
     closeMenu();
     render();
   }
@@ -1347,6 +1390,753 @@
     link.remove();
     URL.revokeObjectURL(url);
   }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function touchDistance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function touchCenter(a, b) {
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+
+  function treeLayout(process) {
+    return process ? tree.layoutProcess(process) : null;
+  }
+
+  function fittedTreeCamera(process) {
+    const layout = treeLayout(process);
+    if (!layout) return null;
+    const topbar = document.querySelector(".topbar");
+    const top = topbar ? topbar.getBoundingClientRect().bottom : 54;
+    const mobile = window.innerWidth <= 640;
+    const padX = mobile ? 8 : 16;
+    const padTop = mobile ? 8 : 12;
+    const padBottom = mobile ? 12 : 16;
+    const availW = Math.max(window.innerWidth - 8, 1);
+    const availH = Math.max(window.innerHeight - top - padTop - padBottom - 8, 1);
+    const scale = Math.min(availW / layout.width, availH / layout.height, 1);
+    return { scale: scale, x: padX, y: top + padTop };
+  }
+
+  function readTreeCamera() {
+    if (treeCamera) return { scale: treeCamera.scale, x: treeCamera.x, y: treeCamera.y };
+    const canvas = els.treeCanvas;
+    const fit = els.treeFit;
+    if (!canvas || !fit || page !== "tree") return fittedTreeCamera(activeProcess());
+    const fitRect = fit.getBoundingClientRect();
+    const transform = canvas.style.transform || "";
+    const match = /scale\(([^)]+)\)/.exec(transform);
+    const scale = match ? Number(match[1]) : 1;
+    return { scale: scale || 1, x: fitRect.left, y: fitRect.top };
+  }
+
+  function cardCameraFor(process, nodeId, cardRect) {
+    const layout = treeLayout(process);
+    const pos = layout && layout.positions[nodeId];
+    if (!pos || !cardRect) return null;
+    const scale = cardRect.width / tree.NODE_W;
+    return {
+      scale: scale,
+      x: cardRect.left + cardRect.width / 2 - (pos.x + tree.NODE_W / 2) * scale,
+      y: cardRect.top + cardRect.height / 2 - (pos.y + tree.NODE_H / 2) * scale,
+    };
+  }
+
+  function nodeScreenCenter(process, nodeId, camera) {
+    const layout = treeLayout(process);
+    const pos = layout && layout.positions[nodeId];
+    if (!pos || !camera) return null;
+    return {
+      x: camera.x + (pos.x + tree.NODE_W / 2) * camera.scale,
+      y: camera.y + (pos.y + tree.NODE_H / 2) * camera.scale,
+    };
+  }
+
+  function nearestTreeNode(process, camera, point) {
+    const layout = treeLayout(process);
+    if (!layout || !camera || !point) return session.currentNodeId;
+    let bestId = session.currentNodeId;
+    let best = Infinity;
+    Object.keys(layout.positions).forEach(function (id) {
+      const center = nodeScreenCenter(process, id, camera);
+      if (!center) return;
+      const dist = Math.hypot(center.x - point.x, center.y - point.y);
+      if (dist < best) {
+        best = dist;
+        bestId = id;
+      }
+    });
+    return bestId;
+  }
+
+  function previewCardRect(nodeId, keepHistory) {
+    const process = activeProcess();
+    const previousSession = session;
+    const previousPage = page;
+    if (!keepHistory) {
+      session = {
+        processId: process.id,
+        currentNodeId: nodeId,
+        ended: false,
+        endLabel: "",
+        history: [],
+      };
+    }
+    const cardsWereHidden = els.cardsPage.hidden;
+    const treeWasHidden = els.treePage.hidden;
+    els.cardsPage.hidden = false;
+    els.treePage.hidden = true;
+    renderPath(process);
+    renderBack(process);
+    renderCard(process);
+    const card = els.cardStage.querySelector(".card");
+    const rect = card ? readRect(card) : null;
+    const clone = card && rect ? cloneCard(card, rect) : null;
+    session = previousSession;
+    page = previousPage;
+    els.cardsPage.hidden = cardsWereHidden;
+    els.treePage.hidden = treeWasHidden;
+    if (previousPage === "cards") {
+      renderPath(process);
+      renderBack(process);
+      renderCard(process);
+    }
+    return { rect: rect, clone: clone };
+  }
+
+  function pinchChromePieces() {
+    return [document.querySelector(".topbar"), els.path, els.cardToolbar];
+  }
+
+  function setPinchChrome(opacity) {
+    els.pinchChrome.style.opacity = String(opacity);
+    const pieces = els.pinchChrome.querySelectorAll(".leap-chrome-piece");
+    pieces.forEach(function (piece, index) {
+      if (index === 0) piece.style.opacity = "1";
+      else piece.style.opacity = String(opacity);
+    });
+    els.pinchChrome.style.opacity = "1";
+  }
+
+  function showPinchOverlay(process, focusId, cardClone) {
+    els.pinchChrome.innerHTML = "";
+    els.pinchWorld.innerHTML = "";
+    els.pinchCardLayer.innerHTML = "";
+    const cardsWereHidden = els.cardsPage.hidden;
+    if (page === "tree") els.cardsPage.hidden = false;
+    fillChrome(els.pinchChrome, pinchChromePieces());
+    if (page === "tree") els.cardsPage.hidden = cardsWereHidden;
+    const canvas = document.createElement("div");
+    canvas.className = "pinch-canvas tree-canvas";
+    els.pinchWorld.appendChild(canvas);
+    els.pinchZoom.hidden = false;
+    tree.render(canvas, process, focusId, function () {});
+    canvas.querySelectorAll("marker").forEach(function (marker) {
+      marker.id = "pinch-" + marker.id;
+    });
+    canvas.querySelectorAll("path[marker-end]").forEach(function (path) {
+      const marker = path.getAttribute("marker-end") || "";
+      path.setAttribute("marker-end", marker.replace("url(#", "url(#pinch-"));
+    });
+    if (cardClone) {
+      cardClone.classList.add("leap-card");
+      const title = cardClone.querySelector(".card-title");
+      if (title) {
+        const mirror = document.createElement("h3");
+        mirror.className = "pinch-title";
+        mirror.textContent = title.value || "Title";
+        title.insertAdjacentElement("afterend", mirror);
+      }
+      els.pinchCardLayer.appendChild(cardClone);
+    }
+    els.app.classList.add("is-pinching");
+  }
+
+  function hidePinchOverlay() {
+    els.pinchZoom.hidden = true;
+    els.pinchChrome.innerHTML = "";
+    els.pinchWorld.innerHTML = "";
+    els.pinchCardLayer.innerHTML = "";
+    els.app.classList.remove("is-pinching");
+  }
+
+  function smoothstep(t) {
+    const x = clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+
+  function morphFromRatio(ratio) {
+    return smoothstep((1 - ratio) / (1 - PINCH_TREE_COMMIT));
+  }
+
+  function lerpBox(from, to, t) {
+    return {
+      x: lerp(from.x, to.x, t),
+      y: lerp(from.y, to.y, t),
+      w: lerp(from.w, to.w, t),
+      h: lerp(from.h, to.h, t),
+    };
+  }
+
+  function nodeScreenBox(process, nodeId, camera) {
+    const layout = treeLayout(process);
+    const pos = layout && layout.positions[nodeId];
+    if (!pos || !camera) return null;
+    return {
+      x: camera.x + pos.x * camera.scale,
+      y: camera.y + pos.y * camera.scale,
+      w: tree.NODE_W * camera.scale,
+      h: tree.NODE_H * camera.scale,
+    };
+  }
+
+  function pinchCardBox(process) {
+    const center = nodeScreenCenter(process, pinch.focusId, pinch.camera);
+    const ratio = pinch.camera.scale / pinch.cardCamera.scale;
+    const blend = pinch.slotBlend;
+    const width = pinch.cardRect.width * ratio;
+    const height = pinch.cardRect.height * ratio;
+    const slotX = pinch.cardRect.left + pinch.cardRect.width / 2;
+    const slotY = pinch.cardRect.top + pinch.cardRect.height / 2;
+    const cx = lerp(center.x, slotX, blend);
+    const cy = lerp(center.y, slotY, blend);
+    const drawW = lerp(width, pinch.cardRect.width, blend);
+    const drawH = lerp(height, pinch.cardRect.height, blend);
+    return { x: cx - drawW / 2, y: cy - drawH / 2, w: drawW, h: drawH };
+  }
+
+  function layoutBoxFromScreen(box, camera) {
+    return {
+      x: (box.x - camera.x) / camera.scale,
+      y: (box.y - camera.y) / camera.scale,
+      w: box.w / camera.scale,
+      h: box.h / camera.scale,
+    };
+  }
+
+  function paintPinchEdges(canvas, process, focusLayout) {
+    const layout = treeLayout(process);
+    if (!layout) return;
+    canvas.querySelectorAll(".tree-svg path[data-from-id]").forEach(function (path) {
+      const fromId = path.getAttribute("data-from-id");
+      const toId = path.getAttribute("data-to-id");
+      const fromPos = layout.positions[fromId];
+      const toPos = layout.positions[toId];
+      if (!fromPos || !toPos) return;
+      const from = fromId === pinch.focusId ? focusLayout : { x: fromPos.x, y: fromPos.y, w: tree.NODE_W, h: tree.NODE_H };
+      const to = toId === pinch.focusId ? focusLayout : { x: toPos.x, y: toPos.y, w: tree.NODE_W, h: tree.NODE_H };
+      const loop = layout.ranks[toId] <= layout.ranks[fromId];
+      path.setAttribute("d", tree.edgePath(from, to, loop));
+    });
+  }
+
+  function readCardFace(card) {
+    const title = card.querySelector(".card-title");
+    const desc = card.querySelector(".card-description");
+    const style = getComputedStyle(card);
+    const titleStyle = title ? getComputedStyle(title) : null;
+    const descStyle = desc ? getComputedStyle(desc) : null;
+    return {
+      padTop: parseFloat(style.paddingTop) || 0,
+      padRight: parseFloat(style.paddingRight) || 0,
+      padBottom: parseFloat(style.paddingBottom) || 0,
+      padLeft: parseFloat(style.paddingLeft) || 0,
+      radius: parseFloat(style.borderRadius) || 0,
+      border: parseFloat(style.borderTopWidth) || 1,
+      titleSize: titleStyle ? parseFloat(titleStyle.fontSize) || 24 : 24,
+      titleLine: titleStyle ? titleStyle.lineHeight : "1.25",
+      titleMargin: titleStyle ? parseFloat(titleStyle.marginBottom) || 0 : 0,
+      titleWidth: title ? title.clientWidth : 0,
+      descMargin: descStyle ? parseFloat(descStyle.marginBottom) || 0 : 0,
+      descHeight: desc ? desc.offsetHeight : 0,
+    };
+  }
+
+  function paintFocusCard(card, focusBox, morph, node) {
+    if (!pinch.cardFace) pinch.cardFace = readCardFace(card);
+    const face = pinch.cardFace;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = focusBox.w / pinch.cardRect.width;
+    const layoutH = scale ? focusBox.h / scale : pinch.cardRect.height;
+    const nodeFace = morph > 0.001;
+    card.classList.toggle("is-node-face", nodeFace);
+    card.style.left = focusBox.x + "px";
+    card.style.top = focusBox.y + "px";
+    card.style.width = pinch.cardRect.width + "px";
+    card.style.height = layoutH + "px";
+    card.style.transformOrigin = "0 0";
+    card.style.transform = "scale(" + scale + ")";
+    card.style.opacity = "1";
+    if (!nodeFace) {
+      card.style.padding = "";
+      card.style.borderRadius = "";
+      card.style.borderWidth = "";
+      const title = card.querySelector(".pinch-title");
+      if (title) title.removeAttribute("style");
+      const desc = card.querySelector(".card-description");
+      if (desc) desc.removeAttribute("style");
+      card.querySelectorAll(".option-body, .option-label, .option-list, .option-row").forEach(function (el) {
+        el.removeAttribute("style");
+      });
+      return;
+    }
+    const faceScale = pinch.cardRect.width / tree.NODE_W;
+    const nodeTitle = node && node.querySelector("h3");
+    let nodeTitleInset = 44;
+    if (node && nodeTitle) {
+      const nodeRect = node.getBoundingClientRect();
+      const titleRect = nodeTitle.getBoundingClientRect();
+      const nodeScale = nodeRect.width / Math.max(node.offsetWidth, 1);
+      if (nodeScale) nodeTitleInset = (titleRect.top - nodeRect.top) / nodeScale;
+    }
+    const borderWidth = lerp(face.border, cardScale, morph);
+    const nodePadTop = Math.max(0, nodeTitleInset * faceScale - borderWidth);
+    const padTop = lerp(face.padTop, nodePadTop, morph);
+    const padRight = lerp(face.padRight, 12 * cardScale, morph);
+    const padBottom = lerp(face.padBottom, 12 * cardScale, morph);
+    const padLeft = lerp(face.padLeft, 12 * cardScale, morph);
+    card.style.padding = padTop + "px " + padRight + "px " + padBottom + "px " + padLeft + "px";
+    card.style.borderRadius = lerp(face.radius, 14 * cardScale, morph) + "px";
+    card.style.borderWidth = borderWidth + "px";
+    const title = card.querySelector(".pinch-title");
+    const nodeFont = nodeTitle ? parseFloat(getComputedStyle(nodeTitle).fontSize) || 15.68 : 15.68;
+    const nodeTitleWidth = nodeTitle ? nodeTitle.clientWidth : 184;
+    if (title) {
+      if (!face.titleWidth) face.titleWidth = title.clientWidth || pinch.cardRect.width - face.padLeft - face.padRight;
+      const cardLine = face.titleSize * 1.25;
+      let nodeLinePx = nodeFont * 1.2;
+      if (nodeTitle) {
+        const probe = document.createElement("span");
+        probe.textContent = "Ag";
+        probe.style.cssText = "position:absolute;visibility:hidden;font:" + getComputedStyle(nodeTitle).font;
+        nodeTitle.appendChild(probe);
+        nodeLinePx = probe.getBoundingClientRect().height || nodeLinePx;
+        probe.remove();
+      }
+      const nodeScaleNow = node ? node.getBoundingClientRect().width / Math.max(node.offsetWidth, 1) : 1;
+      const nodeLineLayout = nodeScaleNow ? (nodeLinePx / nodeScaleNow) * faceScale : nodeFont * faceScale * 1.2;
+      title.style.fontSize = lerp(face.titleSize, nodeFont * faceScale, morph) + "px";
+      title.style.lineHeight = lerp(cardLine, nodeLineLayout, morph) + "px";
+      title.style.margin = "0 0 " + lerp(face.titleMargin, 0, morph) + "px";
+      title.style.padding = "0";
+      title.style.fontWeight = "700";
+      title.style.width = lerp(face.titleWidth || nodeTitleWidth * faceScale, nodeTitleWidth * faceScale, morph) + "px";
+    }
+    const nodeStyle = node ? getComputedStyle(node) : null;
+    if (nodeStyle) {
+      card.style.borderColor = morph > 0.7 ? nodeStyle.borderTopColor : "";
+    }
+    const desc = card.querySelector(".card-description");
+    if (desc) {
+      const descFade = 1 - smoothstep(morph / 0.42);
+      desc.style.display = "block";
+      desc.style.opacity = String(descFade);
+      desc.style.height = face.descHeight * descFade + "px";
+      desc.style.minHeight = "0px";
+      desc.style.marginBottom = face.descMargin * descFade + "px";
+      desc.style.overflow = "hidden";
+    }
+    const chromeFade = 1 - smoothstep(morph / 0.5);
+    card.querySelectorAll(".option-link, .option-remove, .option-go, .add-option").forEach(function (el) {
+      el.style.display = chromeFade < 0.02 ? "none" : "";
+      el.style.opacity = String(chromeFade);
+    });
+    card.querySelectorAll(".option-body").forEach(function (el) {
+      el.style.borderColor = "rgba(0,0,0," + 0.08 * chromeFade + ")";
+      el.style.background = chromeFade < 0.02 ? "transparent" : "";
+      el.style.padding = chromeFade < 0.5 ? "0px" : "";
+    });
+    const list = card.querySelector(".option-list");
+    if (list) {
+      list.style.marginTop = lerp(0, 8 * cardScale, morph) + "px";
+      list.style.paddingLeft = lerp(0, 16 * cardScale, morph) + "px";
+      list.style.gap = lerp(8, 0, morph) + "px";
+    }
+    const nodeItems = node ? Array.prototype.map.call(node.querySelectorAll("li"), function (item) {
+      return item.textContent;
+    }) : [];
+    card.querySelectorAll(".option-label").forEach(function (el, index) {
+      if (el.dataset.cardLabel == null) el.dataset.cardLabel = el.value;
+      el.value = morph > 0.72 && nodeItems[index] ? nodeItems[index] : el.dataset.cardLabel;
+      el.style.fontSize = lerp(16, 0.78 * 16 * cardScale, morph) + "px";
+      el.style.lineHeight = morph > 0.48 ? "normal" : "";
+      el.style.padding = morph > 0.48 ? "0px" : "";
+      el.style.color = morph > 0.45 ? "var(--muted)" : "";
+    });
+    card.querySelectorAll(".option-row").forEach(function (el, index) {
+      if (morph > 0.72 && nodeItems.length && index >= nodeItems.length) {
+        el.style.display = "none";
+        return;
+      }
+      if (morph > 0.48) {
+        el.style.display = "list-item";
+        el.style.listStyle = "disc";
+        el.style.margin = "0";
+      } else {
+        el.style.display = "";
+        el.style.listStyle = "";
+        el.style.margin = "";
+      }
+    });
+  }
+
+  function paintPinch() {
+    if (!pinch) return;
+    const process = activeProcess();
+    const canvas = els.pinchWorld.querySelector(".pinch-canvas");
+    const card = els.pinchCardLayer.querySelector(".leap-card");
+    if (!process || !canvas) return;
+    const fit = pinch.fitCamera;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = pinch.camera.scale;
+    const ratio = scale / cardScale;
+    const neighbor = ratio >= 0.94 ? 0 : clamp((0.94 - ratio) / 0.22, 0, 1);
+    const morph = pinch.morph == null ? morphFromRatio(ratio) : pinch.morph;
+    pinch.morph = morph;
+    const cardBox = pinch.cardRect ? pinchCardBox(process) : null;
+    const nodeBox = nodeScreenBox(process, pinch.focusId, pinch.camera);
+    const focusBox = cardBox && nodeBox ? lerpBox(cardBox, nodeBox, morph) : nodeBox;
+    const focusLayout = focusBox ? layoutBoxFromScreen(focusBox, pinch.camera) : null;
+    const nodeLook = smoothstep((morph - 0.35) / 0.65);
+    canvas.style.transform =
+      "translate(" + pinch.camera.x + "px, " + pinch.camera.y + "px) scale(" + scale + ")";
+    canvas.querySelectorAll(".tree-node").forEach(function (node) {
+      const id = node.getAttribute("data-node-id");
+      if (id === pinch.focusId) {
+        node.style.opacity = "0";
+        node.style.transform = "";
+        return;
+      }
+      node.style.opacity = String(neighbor);
+    });
+    const badge = canvas.querySelector(".start-badge");
+    if (badge && focusLayout && pinch.focusId === process.startNodeId) {
+      const badgeW = badge.offsetWidth;
+      const badgeH = badge.offsetHeight;
+      badge.style.left = focusLayout.x + (focusLayout.w - badgeW) / 2 + "px";
+      badge.style.top = focusLayout.y - badgeH - 14 + "px";
+      badge.style.opacity = String(nodeLook);
+    } else if (badge) {
+      badge.style.opacity = String(neighbor);
+    }
+    if (focusLayout) paintPinchEdges(canvas, process, focusLayout);
+    const svg = canvas.querySelector(".tree-svg");
+    if (svg) svg.style.opacity = String(neighbor);
+    const focusNode = canvas.querySelector('.tree-node[data-node-id="' + pinch.focusId + '"]');
+    if (card && pinch.cardRect && focusBox) paintFocusCard(card, focusBox, morph, focusNode);
+    const chromeFade = 1 - smoothstep(morph / 0.45);
+    setPinchChrome(chromeFade);
+    const treeTab = els.pinchChrome.querySelector('[data-page="tree"]');
+    const cardsTab = els.pinchChrome.querySelector('[data-page="cards"]');
+    if (treeTab && cardsTab) {
+      treeTab.style.opacity = String(0.45 + 0.55 * nodeLook);
+      cardsTab.style.opacity = String(0.45 + 0.55 * (1 - nodeLook));
+      treeTab.classList.toggle("is-active", nodeLook >= 0.5);
+      cardsTab.classList.toggle("is-active", nodeLook < 0.5);
+    }
+    pinch.fitScale = fit.scale;
+  }
+
+  function cameraFromPinch(startCamera, startCenter, startDist, center, dist, minScale, maxScale) {
+    const ratio = startDist > 0 ? dist / startDist : 1;
+    const scale = clamp(startCamera.scale * ratio, minScale, maxScale);
+    const worldX = (startCenter.x - startCamera.x) / startCamera.scale;
+    const worldY = (startCenter.y - startCamera.y) / startCamera.scale;
+    return {
+      scale: scale,
+      x: center.x - worldX * scale,
+      y: center.y - worldY * scale,
+    };
+  }
+
+  function slotBlendFor(scale, cardScale, zoomingIn) {
+    if (!zoomingIn) return scale >= cardScale * 0.995 ? 1 : 0;
+    const start = cardScale * 0.78;
+    if (scale <= start) return 0;
+    return clamp((scale - start) / (cardScale - start), 0, 1);
+  }
+
+  function blendedCamera(fingerCamera, cardCamera, blend) {
+    if (!blend) return fingerCamera;
+    return {
+      scale: lerp(fingerCamera.scale, cardCamera.scale, blend),
+      x: lerp(fingerCamera.x, cardCamera.x, blend),
+      y: lerp(fingerCamera.y, cardCamera.y, blend),
+    };
+  }
+
+  function beginPinch(center, dist) {
+    if (pinch || transitioning || !els.modalBackdrop.hidden || !els.app || els.app.hidden) return false;
+    const process = activeProcess();
+    if (!process || !processHasCreatedCards(process) || session.ended) return false;
+    const fitCamera = fittedTreeCamera(process);
+    if (!fitCamera) return false;
+    els.app.classList.add("is-pinching");
+
+    let focusId = session.currentNodeId;
+    let cardRect = null;
+    let cardClone = null;
+    let startCamera = null;
+    let keepHistory = true;
+
+    if (page === "cards") {
+      const card = els.cardStage.querySelector(".card");
+      if (!card) return false;
+      cardRect = readRect(card);
+      cardClone = cloneCard(card, cardRect);
+      startCamera = cardCameraFor(process, focusId, cardRect);
+      pinchOrigin = {
+        nodeId: focusId,
+        history: session.history.slice(),
+        ended: session.ended,
+        endLabel: session.endLabel,
+      };
+    } else if (page === "tree") {
+      startCamera = readTreeCamera();
+      focusId = nearestTreeNode(process, startCamera, center);
+      keepHistory = Boolean(pinchOrigin && pinchOrigin.nodeId === focusId);
+      const preview = previewCardRect(focusId, keepHistory);
+      cardRect = preview.rect;
+      cardClone = preview.clone;
+    } else {
+      els.app.classList.remove("is-pinching");
+      return false;
+    }
+
+    const cardCam = cardCameraFor(process, focusId, cardRect);
+    if (!startCamera || !cardCam || !cardRect) {
+      els.app.classList.remove("is-pinching");
+      return false;
+    }
+    pinch = {
+      focusId: focusId,
+      keepHistory: keepHistory,
+      cardRect: cardRect,
+      cardCamera: cardCam,
+      fitCamera: fitCamera,
+      startCamera: startCamera,
+      startCenter: center,
+      startDist: dist,
+      camera: startCamera,
+      fingerCamera: startCamera,
+      slotBlend: page === "cards" ? 1 : 0,
+      morph: page === "cards" ? 0 : 1,
+      fromPage: page,
+      fitScale: fitCamera.scale,
+    };
+    showPinchOverlay(process, focusId, cardClone);
+    paintPinch();
+    return true;
+  }
+
+  function updatePinch(center, dist) {
+    if (!pinch) return;
+    const maxScale = pinch.cardCamera.scale;
+    const minScale = Math.min(pinch.fitCamera.scale, pinch.startCamera.scale);
+    const finger = cameraFromPinch(
+      pinch.startCamera,
+      pinch.startCenter,
+      pinch.startDist,
+      center,
+      dist,
+      minScale,
+      maxScale
+    );
+    const zoomingIn = finger.scale > pinch.startCamera.scale + 0.001 || pinch.fromPage === "tree";
+    const blend = slotBlendFor(finger.scale, maxScale, pinch.fromPage === "tree" || finger.scale >= pinch.startCamera.scale);
+    pinch.fingerCamera = finger;
+    pinch.slotBlend = pinch.fromPage === "cards" && finger.scale < pinch.startCamera.scale ? 0 : blend;
+    if (pinch.fromPage === "cards" && finger.scale >= pinch.startCamera.scale * 0.995) pinch.slotBlend = 1;
+    pinch.camera = blendedCamera(finger, pinch.cardCamera, pinch.slotBlend);
+    pinch.morph = morphFromRatio(pinch.camera.scale / pinch.cardCamera.scale);
+    paintPinch();
+  }
+
+  function landOnTree(camera) {
+    if (pinch) {
+      pinch.morph = 1;
+      paintPinch();
+    }
+    treeCamera = { scale: camera.scale, x: camera.x, y: camera.y };
+    setPage("tree", true);
+    hidePinchOverlay();
+    pinch = null;
+  }
+
+  function landOnCards() {
+    const process = activeProcess();
+    if (pinch && pinch.keepHistory && pinchOrigin && pinchOrigin.nodeId === pinch.focusId) {
+      session.currentNodeId = pinchOrigin.nodeId;
+      session.history = pinchOrigin.history.slice();
+      session.ended = pinchOrigin.ended;
+      session.endLabel = pinchOrigin.endLabel;
+    } else if (pinch) {
+      session.currentNodeId = pinch.focusId;
+      session.ended = false;
+      session.endLabel = "";
+      session.history = [];
+    }
+    treeCamera = null;
+    setPage("cards");
+    hidePinchOverlay();
+    pinch = null;
+    if (process) render();
+  }
+
+  function settlePinch(targetCamera, thenLand) {
+    if (!pinch) return;
+    if (prefersReducedMotion()) {
+      pinch.camera = targetCamera;
+      pinch.slotBlend = thenLand === "cards" ? 1 : 0;
+      pinch.morph = thenLand === "cards" ? 0 : 1;
+      paintPinch();
+      if (thenLand === "cards") landOnCards();
+      else landOnTree(targetCamera);
+      return;
+    }
+    const from = {
+      scale: pinch.camera.scale,
+      x: pinch.camera.x,
+      y: pinch.camera.y,
+    };
+    const fromBlend = pinch.slotBlend;
+    const toBlend = thenLand === "cards" ? 1 : 0;
+    const fromMorph = pinch.morph == null ? 0 : pinch.morph;
+    const toMorph = thenLand === "cards" ? 0 : 1;
+    const started = performance.now();
+    const duration = 160;
+    function frame(now) {
+      if (!pinch) return;
+      const t = Math.min(1, (now - started) / duration);
+      const eased = easeInOutCubic(t);
+      pinch.camera = {
+        scale: lerp(from.scale, targetCamera.scale, eased),
+        x: lerp(from.x, targetCamera.x, eased),
+        y: lerp(from.y, targetCamera.y, eased),
+      };
+      pinch.slotBlend = lerp(fromBlend, toBlend, eased);
+      pinch.morph = lerp(fromMorph, toMorph, eased);
+      paintPinch();
+      if (t < 1) {
+        window.requestAnimationFrame(frame);
+        return;
+      }
+      if (thenLand === "cards") landOnCards();
+      else landOnTree(targetCamera);
+    }
+    window.requestAnimationFrame(frame);
+  }
+
+  function finishPinch() {
+    if (!pinch) return;
+    const cardScale = pinch.cardCamera.scale;
+    const scale = pinch.fingerCamera.scale;
+    if (pinch.fromPage === "cards") {
+      if (scale >= cardScale * PINCH_TREE_COMMIT) {
+        settlePinch(pinch.cardCamera, "cards");
+        return;
+      }
+      landOnTree(pinch.fingerCamera);
+      return;
+    }
+    if (scale >= cardScale * PINCH_CARD_COMMIT) {
+      settlePinch(pinch.cardCamera, "cards");
+      return;
+    }
+    if (pinch.slotBlend > 0.02 || scale > cardScale * 0.62) {
+      settlePinch(pinch.fingerCamera, "tree");
+      return;
+    }
+    landOnTree(pinch.fingerCamera);
+  }
+
+  function activeTouches(event) {
+    return Array.prototype.map.call(event.touches, function (touch) {
+      return { x: touch.clientX, y: touch.clientY, id: touch.identifier };
+    });
+  }
+
+  function onTouchStart(event) {
+    if (event.touches.length !== 2) return;
+    const points = activeTouches(event);
+    if (beginPinch(touchCenter(points[0], points[1]), touchDistance(points[0], points[1]))) {
+      event.preventDefault();
+    }
+  }
+
+  function onTouchMove(event) {
+    if (!pinch || event.touches.length < 2) return;
+    const points = activeTouches(event);
+    updatePinch(touchCenter(points[0], points[1]), touchDistance(points[0], points[1]));
+    event.preventDefault();
+  }
+
+  function onTouchEnd(event) {
+    if (!pinch) return;
+    if (event.touches.length >= 2) return;
+    finishPinch();
+  }
+
+  function onWheel(event) {
+    if (!event.ctrlKey) return;
+    if (transitioning || els.app.hidden) return;
+    event.preventDefault();
+    const center = { x: event.clientX, y: event.clientY };
+    if (!pinch) {
+      if (!beginPinch(center, 100)) return;
+    }
+    const nextDist = pinch.startDist * Math.exp(-event.deltaY * 0.01);
+    updatePinch(center, nextDist);
+    pinch.startDist = nextDist;
+    pinch.startCenter = center;
+    pinch.startCamera = pinch.fingerCamera;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(finishPinch, 140);
+  }
+
+  function onTreePointerDown(event) {
+    if (page !== "tree" || !treeCamera || pinch) return;
+    if (event.target.closest(".tree-node, .start-badge")) return;
+    treePan = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      cameraX: treeCamera.x,
+      cameraY: treeCamera.y,
+    };
+    els.treeScroll.setPointerCapture(event.pointerId);
+    els.treeScroll.classList.add("is-panning");
+  }
+
+  function onTreePointerMove(event) {
+    if (!treePan || event.pointerId !== treePan.id || !treeCamera) return;
+    treeCamera.x = treePan.cameraX + (event.clientX - treePan.x);
+    treeCamera.y = treePan.cameraY + (event.clientY - treePan.y);
+    applyTreeCamera(treeCamera);
+  }
+
+  function onTreePointerUp(event) {
+    if (!treePan || event.pointerId !== treePan.id) return;
+    treePan = null;
+    els.treeScroll.classList.remove("is-panning");
+  }
+
+  document.addEventListener("touchstart", onTouchStart, { passive: false });
+  document.addEventListener("touchmove", onTouchMove, { passive: false });
+  document.addEventListener("touchend", onTouchEnd);
+  document.addEventListener("touchcancel", onTouchEnd);
+  document.addEventListener("gesturestart", function (event) {
+    event.preventDefault();
+  });
+  window.addEventListener("wheel", onWheel, { passive: false });
+  els.treeScroll.addEventListener("pointerdown", onTreePointerDown);
+  els.treeScroll.addEventListener("pointermove", onTreePointerMove);
+  els.treeScroll.addEventListener("pointerup", onTreePointerUp);
+  els.treeScroll.addEventListener("pointercancel", onTreePointerUp);
 
   document.querySelectorAll(".tab").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -1522,7 +2312,14 @@
   });
 
   window.addEventListener("resize", function () {
-    if (page === "tree") fitTree();
+    if (page !== "tree") return;
+    if (treeCamera) {
+      const fitted = fittedTreeCamera(activeProcess());
+      if (fitted && treeCamera.scale < fitted.scale) treeCamera.scale = fitted.scale;
+      applyTreeCamera(treeCamera);
+      return;
+    }
+    fitTree();
   });
 
   function setAuthError(el, message) {

@@ -410,8 +410,76 @@ button {
   stroke-width: 3.2;
 }
 
-.app.is-leaping {
+.app.is-leaping,
+.app.is-pinching {
   visibility: hidden;
+}
+
+.pinch-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  overflow: hidden;
+  background: var(--paper);
+  pointer-events: none;
+}
+
+.pinch-chrome,
+.pinch-world,
+.pinch-card-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.pinch-world {
+  z-index: 1;
+}
+
+.pinch-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.pinch-card-layer {
+  z-index: 2;
+}
+
+.pinch-chrome {
+  z-index: 3;
+}
+
+.pinch-card-layer .leap-card {
+  position: absolute;
+  margin: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
+.pinch-card-layer .pinch-title {
+  display: none;
+  margin: 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pinch-card-layer .leap-card.is-node-face .card-title {
+  display: none;
+}
+
+.pinch-card-layer .leap-card.is-node-face .pinch-title {
+  display: block;
+}
+
+.tree-fit.is-camera {
+  position: absolute;
+  margin: 0;
+}
+
+.tree-scroll.is-panning {
+  cursor: grabbing;
 }
 
 .card {
@@ -546,6 +614,7 @@ button {
 }
 
 .tree-scroll {
+  position: relative;
   height: 100%;
   overflow: hidden;
   padding: 12px 16px 16px;
@@ -685,6 +754,7 @@ button {
 .auth-screen[hidden],
 .boot-screen[hidden],
 .step-transition[hidden],
+.pinch-zoom[hidden],
 .card-toolbar[hidden],
 .auth-error[hidden],
 #auth-email-form[hidden],
