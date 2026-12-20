@@ -32,7 +32,7 @@ jobs:
       - name: Prepare Pages files
         run: |
           mkdir -p _site
-          cp index.html .nojekyll _site/
+          cp index.html .nojekyll manifest.webmanifest _site/
           cp -R css js assets _site/
 
       - name: Upload artifact

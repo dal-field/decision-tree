@@ -11,11 +11,15 @@
   let saveTimer = null;
   let saveChain = Promise.resolve();
   let pendingEmail = "";
+  let transitioning = false;
+  const VIEWPORT_CONTENT = "width=device-width, initial-scale=1";
 
   const els = {
     cardsPage: document.getElementById("cards-page"),
     treePage: document.getElementById("tree-page"),
     path: document.getElementById("path"),
+    cardToolbar: document.getElementById("card-toolbar"),
+    cardBackBtn: document.getElementById("card-back-btn"),
     cardStage: document.getElementById("card-stage"),
     treeCanvas: document.getElementById("tree-canvas"),
     treeFit: document.getElementById("tree-fit"),
@@ -32,6 +36,7 @@
     importFile: document.getElementById("import-file"),
     deleteCardBtn: document.getElementById("delete-card-btn"),
     app: document.getElementById("app"),
+    bootScreen: document.getElementById("boot-screen"),
     authScreen: document.getElementById("auth-screen"),
     authMissing: document.getElementById("auth-missing"),
     authEmailForm: document.getElementById("auth-email-form"),
@@ -43,6 +48,9 @@
     authCodeCopy: document.getElementById("auth-code-copy"),
     authEmailSubmit: document.getElementById("auth-email-submit"),
     authCodeSubmit: document.getElementById("auth-code-submit"),
+    stepTransition: document.getElementById("step-transition"),
+    stepTransitionCanvas: document.getElementById("step-transition-canvas"),
+    viewport: document.querySelector('meta[name="viewport"]'),
   };
 
   function activeProcess() {
@@ -261,32 +269,295 @@
     return collapsed;
   }
 
-  function goToHistory(index) {
-    const process = activeProcess();
-    if (!process) return;
-    if (index <= 0) {
-      session = createSession(process);
+  function currentStepNodeId() {
+    if (!session || session.ended) return null;
+    return session.currentNodeId;
+  }
+
+  function parentNodeId(process) {
+    if (!process || !session) return null;
+    if (session.history.length) {
+      return session.history[session.history.length - 1].nodeId;
+    }
+    if (session.ended) return null;
+    const currentId = session.currentNodeId;
+    if (!currentId || currentId === process.startNodeId) return null;
+    const parents = [];
+    Object.keys(process.nodes).forEach(function (id) {
+      process.nodes[id].options.forEach(function (option) {
+        if (option.targetNodeId === currentId && parents.indexOf(id) === -1) {
+          parents.push(id);
+        }
+      });
+    });
+    if (!parents.length) return null;
+    const layout = tree.layoutProcess(process);
+    parents.sort(function (a, b) {
+      const rankA = layout.ranks[a] == null ? 999 : layout.ranks[a];
+      const rankB = layout.ranks[b] == null ? 999 : layout.ranks[b];
+      return rankA - rankB;
+    });
+    return parents[0];
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function resetPageZoom() {
+    const meta = els.viewport;
+    if (!meta) return;
+    meta.setAttribute("content", VIEWPORT_CONTENT + ", maximum-scale=1");
+    void document.body.offsetHeight;
+    window.setTimeout(function () {
+      meta.setAttribute("content", VIEWPORT_CONTENT);
+    }, 80);
+  }
+
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function cameraForBox(box, viewW, viewH, pad) {
+    const width = Math.max(box.width, 1);
+    const height = Math.max(box.height, 1);
+    const scale = Math.min((viewW - pad * 2) / width, (viewH - pad * 2) / height, 1.45);
+    return {
+      scale: scale,
+      x: viewW / 2 - (box.x + width / 2) * scale,
+      y: viewH / 2 - (box.y + height / 2) * scale,
+    };
+  }
+
+  function nodeBox(layout, nodeId) {
+    const pos = layout.positions[nodeId];
+    if (!pos) return null;
+    return {
+      x: pos.x,
+      y: pos.y,
+      width: tree.NODE_W,
+      height: tree.NODE_H,
+    };
+  }
+
+  function unionBox(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    return {
+      x: x,
+      y: y,
+      width: Math.max(a.x + a.width, b.x + b.width) - x,
+      height: Math.max(a.y + a.height, b.y + b.height) - y,
+    };
+  }
+
+  function applyCamera(camera) {
+    els.stepTransitionCanvas.style.transform =
+      "translate(" + camera.x + "px, " + camera.y + "px) scale(" + camera.scale + ")";
+  }
+
+  function highlightRoute(fromId, toId) {
+    els.stepTransitionCanvas.querySelectorAll(".tree-node").forEach(function (node) {
+      const id = node.getAttribute("data-node-id");
+      node.classList.toggle("is-from", id === fromId);
+      node.classList.toggle("is-to", id === toId);
+    });
+    els.stepTransitionCanvas.querySelectorAll(".tree-svg path").forEach(function (path) {
+      const from = path.getAttribute("data-from-id");
+      const to = path.getAttribute("data-to-id");
+      const match =
+        (from === fromId && to === toId) || (from === toId && to === fromId);
+      path.classList.toggle("is-route", match);
+    });
+  }
+
+  function playCardSwap(applyChange) {
+    return new Promise(function (resolve) {
+      const stage = els.cardStage;
+      stage.style.transition = "transform 180ms ease, opacity 180ms ease";
+      stage.style.transform = "scale(0.86)";
+      stage.style.opacity = "0.2";
+      window.setTimeout(function () {
+        applyChange();
+        render();
+        stage.style.transition = "none";
+        stage.style.transform = "scale(0.86)";
+        stage.style.opacity = "0.2";
+        void stage.offsetHeight;
+        stage.style.transition = "transform 200ms ease, opacity 200ms ease";
+        stage.style.transform = "scale(1)";
+        stage.style.opacity = "1";
+        window.setTimeout(function () {
+          stage.style.transition = "";
+          stage.style.transform = "";
+          stage.style.opacity = "";
+          resolve();
+        }, 210);
+      }, 190);
+    });
+  }
+
+  function playTreeTransition(process, fromId, toId, applyChange) {
+    return new Promise(function (resolve) {
+      const layout = tree.layoutProcess(process);
+      const fromBox = nodeBox(layout, fromId);
+      const toBox = nodeBox(layout, toId);
+      if (!fromBox || !toBox) {
+        playCardSwap(applyChange).then(resolve);
+        return;
+      }
+
+      els.stepTransition.hidden = false;
+      tree.render(els.stepTransitionCanvas, process, fromId, function () {});
+      highlightRoute(fromId, toId);
+
+      const viewW = window.innerWidth;
+      const viewH = window.innerHeight;
+      const closePad = 28;
+      const openPad = 36;
+      const fromCam = cameraForBox(fromBox, viewW, viewH, closePad);
+      const toCam = cameraForBox(toBox, viewW, viewH, closePad);
+      const midCam = cameraForBox(unionBox(fromBox, toBox), viewW, viewH, openPad);
+      const duration = 560;
+      const started = performance.now();
+      let swapped = false;
+
+      applyCamera(fromCam);
+
+      function frame(now) {
+        const t = Math.min(1, (now - started) / duration);
+        let camera;
+        if (t < 0.42) {
+          const local = easeInOut(t / 0.42);
+          camera = {
+            scale: lerp(fromCam.scale, midCam.scale, local),
+            x: lerp(fromCam.x, midCam.x, local),
+            y: lerp(fromCam.y, midCam.y, local),
+          };
+        } else {
+          if (!swapped) {
+            swapped = true;
+            applyChange();
+            render();
+          }
+          const local = easeInOut((t - 0.42) / 0.58);
+          camera = {
+            scale: lerp(midCam.scale, toCam.scale, local),
+            x: lerp(midCam.x, toCam.x, local),
+            y: lerp(midCam.y, toCam.y, local),
+          };
+        }
+        applyCamera(camera);
+        if (t < 1) {
+          window.requestAnimationFrame(frame);
+          return;
+        }
+        if (!swapped) {
+          applyChange();
+          render();
+        }
+        els.stepTransition.hidden = true;
+        els.stepTransitionCanvas.innerHTML = "";
+        els.stepTransitionCanvas.style.transform = "";
+        resolve();
+      }
+
+      window.requestAnimationFrame(frame);
+    });
+  }
+
+  function navigateWithTransition(fromId, toId, applyChange) {
+    if (transitioning) return;
+    if (prefersReducedMotion()) {
+      applyChange();
       render();
       return;
     }
-    const step = session.history[index - 1];
-    session.history = session.history.slice(0, index);
-    const optionNode = process.nodes[step.nodeId];
-    const option =
-      optionNode &&
-      optionNode.options.find(function (item) {
-        return item.id === step.optionId;
-      });
-    if (!option || !option.targetNodeId || !process.nodes[option.targetNodeId]) {
-      session.currentNodeId = step.nodeId;
-      session.ended = true;
-      session.endLabel = step.optionLabel;
-    } else {
-      session.currentNodeId = option.targetNodeId;
+    transitioning = true;
+    const process = activeProcess();
+    const canShowTree =
+      process &&
+      fromId &&
+      toId &&
+      process.nodes[fromId] &&
+      process.nodes[toId] &&
+      fromId !== toId;
+    const play = canShowTree
+      ? playTreeTransition(process, fromId, toId, applyChange)
+      : playCardSwap(applyChange);
+    play.then(function () {
+      transitioning = false;
+    });
+  }
+
+  function goToHistory(index) {
+    const process = activeProcess();
+    if (!process) return;
+    const fromId = currentStepNodeId();
+    let toId = process.startNodeId;
+    let ended = false;
+    if (index > 0) {
+      const step = session.history[index - 1];
+      const optionNode = process.nodes[step.nodeId];
+      const option =
+        optionNode &&
+        optionNode.options.find(function (item) {
+          return item.id === step.optionId;
+        });
+      if (!option || !option.targetNodeId || !process.nodes[option.targetNodeId]) {
+        toId = null;
+        ended = true;
+      } else {
+        toId = option.targetNodeId;
+      }
+    }
+    navigateWithTransition(fromId, ended ? null : toId, function () {
+      if (index <= 0) {
+        session = createSession(process);
+        return;
+      }
+      const step = session.history[index - 1];
+      session.history = session.history.slice(0, index);
+      const optionNode = process.nodes[step.nodeId];
+      const option =
+        optionNode &&
+        optionNode.options.find(function (item) {
+          return item.id === step.optionId;
+        });
+      if (!option || !option.targetNodeId || !process.nodes[option.targetNodeId]) {
+        session.currentNodeId = step.nodeId;
+        session.ended = true;
+        session.endLabel = step.optionLabel;
+      } else {
+        session.currentNodeId = option.targetNodeId;
+        session.ended = false;
+        session.endLabel = "";
+      }
+    });
+  }
+
+  function goBack() {
+    const process = activeProcess();
+    if (!process) return;
+    const parentId = parentNodeId(process);
+    if (!parentId) return;
+    const fromId = currentStepNodeId();
+    navigateWithTransition(fromId, parentId, function () {
+      if (session.history.length) {
+        session.history = session.history.slice(0, -1);
+      }
+      session.currentNodeId = parentId;
       session.ended = false;
       session.endLabel = "";
-    }
-    render();
+    });
   }
 
   function renderPath(process) {
@@ -333,8 +604,9 @@
       const restartBtn = document.getElementById("restart-btn");
       if (restartBtn) {
         restartBtn.addEventListener("click", function () {
-          session = createSession(process);
-          render();
+          navigateWithTransition(null, process.startNodeId, function () {
+            session = createSession(process);
+          });
         });
       }
       return;
@@ -506,21 +778,25 @@
       return item.id === optionId;
     });
     if (!option) return;
-    session.history.push({
-      nodeId: node.id,
-      nodeTitle: node.title,
-      optionId: option.id,
-      optionLabel: option.label,
+    const fromId = node.id;
+    const toId =
+      option.targetNodeId && process.nodes[option.targetNodeId] ? option.targetNodeId : null;
+    navigateWithTransition(fromId, toId, function () {
+      session.history.push({
+        nodeId: node.id,
+        nodeTitle: node.title,
+        optionId: option.id,
+        optionLabel: option.label,
+      });
+      if (!option.targetNodeId || !process.nodes[option.targetNodeId]) {
+        session.ended = true;
+        session.endLabel = option.label;
+      } else {
+        session.currentNodeId = option.targetNodeId;
+        session.ended = false;
+        session.endLabel = "";
+      }
     });
-    if (!option.targetNodeId || !process.nodes[option.targetNodeId]) {
-      session.ended = true;
-      session.endLabel = option.label;
-    } else {
-      session.currentNodeId = option.targetNodeId;
-      session.ended = false;
-      session.endLabel = "";
-    }
-    render();
   }
 
   function openDestinationPicker(process, node, optionId) {
@@ -625,6 +901,7 @@
       return;
     }
     tree.render(els.treeCanvas, process, session.currentNodeId, function (nodeId) {
+      resetPageZoom();
       session.currentNodeId = nodeId;
       session.ended = false;
       session.endLabel = "";
@@ -680,10 +957,17 @@
     els.treePage.hidden = page !== "tree";
     if (page === "cards") {
       renderPath(process);
+      renderBack(process);
       renderCard(process);
     } else {
       renderTree(process);
     }
+  }
+
+  function renderBack(process) {
+    const canBack = Boolean(parentNodeId(process));
+    els.cardToolbar.hidden = !canBack;
+    els.cardBackBtn.disabled = !canBack;
   }
 
   function setPage(next) {
@@ -739,6 +1023,10 @@
       return;
     }
     goToHistory(index);
+  });
+
+  els.cardBackBtn.addEventListener("click", function () {
+    goBack();
   });
 
   els.processList.addEventListener("click", function (event) {
@@ -895,12 +1183,20 @@
     el.textContent = message;
   }
 
+  function showBoot() {
+    els.bootScreen.hidden = false;
+    els.authScreen.hidden = true;
+    els.app.hidden = true;
+  }
+
   function showAuth() {
+    els.bootScreen.hidden = true;
     els.app.hidden = true;
     els.authScreen.hidden = false;
   }
 
   function showApp() {
+    els.bootScreen.hidden = true;
     els.authScreen.hidden = true;
     els.app.hidden = false;
     persist();
@@ -1000,8 +1296,10 @@
     try {
       const result = await auth.verify(pendingEmail, code);
       auth.writeSession(result);
+      showBoot();
       await enterApp();
     } catch (err) {
+      showAuth();
       setAuthError(els.authCodeError, (err && err.message) || "That code is not valid.");
     }
     els.authCodeSubmit.disabled = false;
@@ -1012,13 +1310,15 @@
   });
 
   async function boot() {
-    showAuth();
+    showBoot();
     if (!auth.apiBase()) {
+      showAuth();
       showMissingConfig();
       return;
     }
     const existing = auth.readSession();
     if (!existing) {
+      showAuth();
       showEmailStep();
       return;
     }
@@ -1027,6 +1327,7 @@
       await enterApp();
     } catch (err) {
       auth.clearSession();
+      showAuth();
       showEmailStep();
     }
   }
