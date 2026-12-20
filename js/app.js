@@ -65,6 +65,7 @@
   let pinchOrigin = null;
   let wheelTimer = null;
   let treePan = null;
+  let suppressTreeClick = false;
 
   function activeProcess() {
     return (
@@ -2100,29 +2101,57 @@
 
   function onTreePointerDown(event) {
     if (page !== "tree" || !treeCamera || pinch) return;
-    if (event.target.closest(".tree-node, .start-badge")) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    suppressTreeClick = false;
     treePan = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       cameraX: treeCamera.x,
       cameraY: treeCamera.y,
+      moved: false,
+      hit: event.target.closest(".tree-node, .start-badge"),
     };
-    els.treeScroll.setPointerCapture(event.pointerId);
-    els.treeScroll.classList.add("is-panning");
+    window.addEventListener("pointermove", onTreePointerMove);
+    window.addEventListener("pointerup", onTreePointerUp);
+    window.addEventListener("pointercancel", onTreePointerUp);
   }
 
   function onTreePointerMove(event) {
     if (!treePan || event.pointerId !== treePan.id || !treeCamera) return;
-    treeCamera.x = treePan.cameraX + (event.clientX - treePan.x);
-    treeCamera.y = treePan.cameraY + (event.clientY - treePan.y);
+    const dx = event.clientX - treePan.x;
+    const dy = event.clientY - treePan.y;
+    if (!treePan.moved && Math.hypot(dx, dy) < 6) return;
+    if (!treePan.moved) {
+      treePan.moved = true;
+      els.treeScroll.classList.add("is-panning");
+    }
+    treeCamera.x = treePan.cameraX + dx;
+    treeCamera.y = treePan.cameraY + dy;
     applyTreeCamera(treeCamera);
   }
 
   function onTreePointerUp(event) {
     if (!treePan || event.pointerId !== treePan.id) return;
+    const hit = treePan.hit;
+    const moved = treePan.moved;
     treePan = null;
     els.treeScroll.classList.remove("is-panning");
+    if (moved) suppressTreeClick = true;
+    else if (hit) {
+      hit.click();
+      suppressTreeClick = true;
+    }
+    window.removeEventListener("pointermove", onTreePointerMove);
+    window.removeEventListener("pointerup", onTreePointerUp);
+    window.removeEventListener("pointercancel", onTreePointerUp);
+  }
+
+  function onTreeClickCapture(event) {
+    if (!suppressTreeClick) return;
+    suppressTreeClick = false;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   document.addEventListener("touchstart", onTouchStart, { passive: false });
@@ -2134,9 +2163,7 @@
   });
   window.addEventListener("wheel", onWheel, { passive: false });
   els.treeScroll.addEventListener("pointerdown", onTreePointerDown);
-  els.treeScroll.addEventListener("pointermove", onTreePointerMove);
-  els.treeScroll.addEventListener("pointerup", onTreePointerUp);
-  els.treeScroll.addEventListener("pointercancel", onTreePointerUp);
+  els.treeScroll.addEventListener("click", onTreeClickCapture, true);
 
   document.querySelectorAll(".tab").forEach(function (button) {
     button.addEventListener("click", function () {
