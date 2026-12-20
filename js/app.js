@@ -49,7 +49,8 @@
     authEmailSubmit: document.getElementById("auth-email-submit"),
     authCodeSubmit: document.getElementById("auth-code-submit"),
     stepTransition: document.getElementById("step-transition"),
-    stepTransitionCanvas: document.getElementById("step-transition-canvas"),
+    leapChrome: document.getElementById("leap-chrome"),
+    leapWorld: document.getElementById("leap-world"),
     viewport: document.querySelector('meta[name="viewport"]'),
   };
 
@@ -316,33 +317,24 @@
     }, 80);
   }
 
-  function easeInOut(t) {
-    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
 
   function lerp(a, b, t) {
     return a + (b - a) * t;
   }
 
-  function cameraForBox(box, viewW, viewH, pad) {
-    const width = Math.max(box.width, 1);
-    const height = Math.max(box.height, 1);
-    const scale = Math.min((viewW - pad * 2) / width, (viewH - pad * 2) / height, 1.45);
+  function lerpRect(a, b, t) {
     return {
-      scale: scale,
-      x: viewW / 2 - (box.x + width / 2) * scale,
-      y: viewH / 2 - (box.y + height / 2) * scale,
-    };
-  }
-
-  function nodeBox(layout, nodeId) {
-    const pos = layout.positions[nodeId];
-    if (!pos) return null;
-    return {
-      x: pos.x,
-      y: pos.y,
-      width: tree.NODE_W,
-      height: tree.NODE_H,
+      x: lerp(a.x, b.x, t),
+      y: lerp(a.y, b.y, t),
+      width: lerp(a.width, b.width, t),
+      height: lerp(a.height, b.height, t),
     };
   }
 
@@ -359,114 +351,402 @@
     };
   }
 
-  function applyCamera(camera) {
-    els.stepTransitionCanvas.style.transform =
+  function expandRect(rect, pad) {
+    return {
+      x: rect.x - pad,
+      y: rect.y - pad,
+      width: rect.width + pad * 2,
+      height: rect.height + pad * 2,
+    };
+  }
+
+  function readRect(el) {
+    const rect = el.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
+  function cameraMatchingRect(worldRect, screenRect) {
+    const scale = screenRect.width / Math.max(worldRect.width, 1);
+    return {
+      scale: scale,
+      x: screenRect.left - worldRect.x * scale,
+      y: screenRect.top - worldRect.y * scale,
+    };
+  }
+
+  function cameraFitRect(worldRect, viewW, viewH, pad) {
+    const width = Math.max(worldRect.width, 1);
+    const height = Math.max(worldRect.height, 1);
+    const scale = Math.min((viewW - pad * 2) / width, (viewH - pad * 2) / height);
+    return {
+      scale: scale,
+      x: viewW / 2 - (worldRect.x + width / 2) * scale,
+      y: viewH / 2 - (worldRect.y + height / 2) * scale,
+    };
+  }
+
+  function lerpCamera(a, b, t) {
+    const scale = Math.exp(lerp(Math.log(Math.max(a.scale, 0.001)), Math.log(Math.max(b.scale, 0.001)), t));
+    return {
+      scale: scale,
+      x: lerp(a.x, b.x, t),
+      y: lerp(a.y, b.y, t),
+    };
+  }
+
+  function applyLeapCamera(camera) {
+    els.leapWorld.style.transform =
       "translate(" + camera.x + "px, " + camera.y + "px) scale(" + camera.scale + ")";
   }
 
-  function highlightRoute(fromId, toId) {
-    els.stepTransitionCanvas.querySelectorAll(".tree-node").forEach(function (node) {
-      const id = node.getAttribute("data-node-id");
-      node.classList.toggle("is-from", id === fromId);
-      node.classList.toggle("is-to", id === toId);
-    });
-    els.stepTransitionCanvas.querySelectorAll(".tree-svg path").forEach(function (path) {
-      const from = path.getAttribute("data-from-id");
-      const to = path.getAttribute("data-to-id");
-      const match =
-        (from === fromId && to === toId) || (from === toId && to === fromId);
-      path.classList.toggle("is-route", match);
+  function leapAltitude(t) {
+    if (t < 0.32) return easeOutCubic(t / 0.32);
+    if (t < 0.60) return 1;
+    return 1 - easeInOutCubic((t - 0.60) / 0.40);
+  }
+
+  function leapTravel(t) {
+    if (t < 0.28) return 0;
+    if (t > 0.70) return 1;
+    return easeInOutCubic((t - 0.28) / 0.42);
+  }
+
+  function copyFieldValues(source, clone) {
+    const sourceFields = source.querySelectorAll("input, textarea");
+    const cloneFields = clone.querySelectorAll("input, textarea");
+    sourceFields.forEach(function (field, index) {
+      if (cloneFields[index]) cloneFields[index].value = field.value;
     });
   }
 
-  function playCardSwap(applyChange) {
+  function cloneCard(card, rect) {
+    const clone = card.cloneNode(true);
+    clone.classList.add("leap-card");
+    clone.removeAttribute("id");
+    clone.querySelectorAll("[id]").forEach(function (el) {
+      el.removeAttribute("id");
+    });
+    copyFieldValues(card, clone);
+    clone.style.left = "0px";
+    clone.style.top = "0px";
+    clone.style.width = rect.width + "px";
+    clone.style.height = rect.height + "px";
+    clone.querySelectorAll("input, textarea, button").forEach(function (el) {
+      el.tabIndex = -1;
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") el.readOnly = true;
+    });
+    return clone;
+  }
+
+  function cloneChromePiece(el) {
+    if (!el || el.hidden) return null;
+    const rect = readRect(el);
+    if (!rect.width || !rect.height) return null;
+    const clone = el.cloneNode(true);
+    clone.classList.add("leap-chrome-piece");
+    clone.removeAttribute("id");
+    clone.querySelectorAll("[id]").forEach(function (node) {
+      node.removeAttribute("id");
+    });
+    clone.style.left = rect.left + "px";
+    clone.style.top = rect.top + "px";
+    clone.style.width = rect.width + "px";
+    clone.style.height = rect.height + "px";
+    return clone;
+  }
+
+  function fillChrome(target, pieces) {
+    target.innerHTML = "";
+    pieces.forEach(function (piece) {
+      const clone = cloneChromePiece(piece);
+      if (clone) target.appendChild(clone);
+    });
+  }
+
+  function currentChromePieces() {
+    return [document.querySelector(".topbar"), els.path, els.cardToolbar];
+  }
+
+  function placeBox(el, box) {
+    el.style.left = box.x + "px";
+    el.style.top = box.y + "px";
+    el.style.width = box.width + "px";
+    el.style.height = box.height + "px";
+  }
+
+  function neighborBox(layout, nodeId, fromPos, unit, size) {
+    const pos = layout.positions[nodeId];
+    if (!pos) return null;
+    return {
+      x: (pos.x - fromPos.x) * unit + (size.cardWidth - size.neighborWidth) / 2,
+      y: (pos.y - fromPos.y) * unit + (size.cardHeight - size.neighborHeight) / 2,
+      width: size.neighborWidth,
+      height: size.neighborHeight,
+    };
+  }
+
+  function cardWorldBox(layout, nodeId, fromPos, unit, size) {
+    const pos = layout.positions[nodeId] || fromPos;
+    return {
+      x: (pos.x - fromPos.x) * unit,
+      y: (pos.y - fromPos.y) * unit,
+      width: size.width,
+      height: size.height,
+    };
+  }
+
+  function separateCards(fromBox, toBox) {
+    const gap = 78;
+    if (toBox.y >= fromBox.y && toBox.y < fromBox.y + fromBox.height + gap) {
+      toBox.y = fromBox.y + fromBox.height + gap;
+    } else if (toBox.y < fromBox.y && toBox.y + toBox.height > fromBox.y - gap) {
+      toBox.y = fromBox.y - toBox.height - gap;
+    }
+    if (Math.abs(toBox.x - fromBox.x) < 8 && Math.abs(toBox.y - fromBox.y) < 8) {
+      toBox.y = fromBox.y + fromBox.height + gap;
+    }
+    return toBox;
+  }
+
+  function edgeBetween(fromBox, toBox) {
+    const x1 = fromBox.x + fromBox.width / 2;
+    const y1 = fromBox.y + fromBox.height;
+    const x2 = toBox.x + toBox.width / 2;
+    const y2 = toBox.y;
+    if (toBox.y >= fromBox.y) {
+      const mid = (y1 + y2) / 2;
+      return "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2;
+    }
+    const startY = fromBox.y;
+    const endY = toBox.y + toBox.height;
+    const mid = (startY + endY) / 2;
+    return "M " + x1 + " " + startY + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + endY;
+  }
+
+  function makeNeighbor(process, nodeId) {
+    const node = process.nodes[nodeId];
+    const el = document.createElement("div");
+    el.className = "leap-node";
+    const options = (node.options || [])
+      .slice(0, 3)
+      .map(function (option) {
+        return "<li>" + tree.escapeHtml(option.label || "Option") + "</li>";
+      })
+      .join("");
+    el.innerHTML =
+      "<h3>" +
+      tree.escapeHtml(node.title || "Title") +
+      "</h3>" +
+      (options ? "<ul>" + options + "</ul>" : "<p>No options yet</p>");
+    return el;
+  }
+
+  function clearLeap() {
+    els.stepTransition.hidden = true;
+    els.leapChrome.innerHTML = "";
+    els.leapWorld.innerHTML = "";
+    els.leapWorld.style.transform = "";
+    els.leapChrome.style.opacity = "";
+    els.stepTransition.querySelectorAll(".leap-chrome").forEach(function (el) {
+      if (el !== els.leapChrome) el.remove();
+    });
+    els.app.classList.remove("is-leaping");
+  }
+
+  function playCardLeap(applyChange) {
     return new Promise(function (resolve) {
-      const stage = els.cardStage;
-      stage.style.transition = "transform 180ms ease, opacity 180ms ease";
-      stage.style.transform = "scale(0.86)";
-      stage.style.opacity = "0.2";
-      window.setTimeout(function () {
+      const sourceCard = els.cardStage.querySelector(".card");
+      if (!sourceCard) {
         applyChange();
         render();
-        stage.style.transition = "none";
-        stage.style.transform = "scale(0.86)";
-        stage.style.opacity = "0.2";
-        void stage.offsetHeight;
-        stage.style.transition = "transform 200ms ease, opacity 200ms ease";
-        stage.style.transform = "scale(1)";
-        stage.style.opacity = "1";
-        window.setTimeout(function () {
-          stage.style.transition = "";
-          stage.style.transform = "";
-          stage.style.opacity = "";
-          resolve();
-        }, 210);
-      }, 190);
-    });
-  }
-
-  function playTreeTransition(process, fromId, toId, applyChange) {
-    return new Promise(function (resolve) {
-      const layout = tree.layoutProcess(process);
-      const fromBox = nodeBox(layout, fromId);
-      const toBox = nodeBox(layout, toId);
-      if (!fromBox || !toBox) {
-        playCardSwap(applyChange).then(resolve);
+        resolve();
         return;
       }
-
+      const sourceRect = readRect(sourceCard);
+      const sourceClone = cloneCard(sourceCard, sourceRect);
+      els.leapWorld.innerHTML = "";
+      els.leapChrome.innerHTML = "";
+      fillChrome(els.leapChrome, currentChromePieces());
+      sourceClone.style.left = sourceRect.left + "px";
+      sourceClone.style.top = sourceRect.top + "px";
+      els.leapWorld.appendChild(sourceClone);
       els.stepTransition.hidden = false;
-      tree.render(els.stepTransitionCanvas, process, fromId, function () {});
-      highlightRoute(fromId, toId);
+      els.app.classList.add("is-leaping");
+      applyLeapCamera({ scale: 1, x: 0, y: 0 });
 
-      const viewW = window.innerWidth;
-      const viewH = window.innerHeight;
-      const closePad = 28;
-      const openPad = 36;
-      const fromCam = cameraForBox(fromBox, viewW, viewH, closePad);
-      const toCam = cameraForBox(toBox, viewW, viewH, closePad);
-      const midCam = cameraForBox(unionBox(fromBox, toBox), viewW, viewH, openPad);
-      const duration = 560;
+      const duration = 720;
       const started = performance.now();
-      let swapped = false;
-
-      applyCamera(fromCam);
+      let landed = false;
+      let destClone = null;
+      let destRect = null;
 
       function frame(now) {
         const t = Math.min(1, (now - started) / duration);
-        let camera;
-        if (t < 0.42) {
-          const local = easeInOut(t / 0.42);
-          camera = {
-            scale: lerp(fromCam.scale, midCam.scale, local),
-            x: lerp(fromCam.x, midCam.x, local),
-            y: lerp(fromCam.y, midCam.y, local),
-          };
-        } else {
-          if (!swapped) {
-            swapped = true;
-            applyChange();
-            render();
-          }
-          const local = easeInOut((t - 0.42) / 0.58);
-          camera = {
-            scale: lerp(midCam.scale, toCam.scale, local),
-            x: lerp(midCam.x, toCam.x, local),
-            y: lerp(midCam.y, toCam.y, local),
-          };
+        const alt = leapAltitude(t);
+        if (!landed && t >= 0.46) {
+          landed = true;
+          applyChange();
+          render();
+          const destCard = els.cardStage.querySelector(".card");
+          destRect = destCard ? readRect(destCard) : sourceRect;
+          destClone = destCard ? cloneCard(destCard, destRect) : sourceClone;
+          destClone.style.left = destRect.left + "px";
+          destClone.style.top = destRect.top + "px";
+          els.leapWorld.innerHTML = "";
+          els.leapWorld.appendChild(destClone);
+          fillChrome(els.leapChrome, currentChromePieces());
         }
-        applyCamera(camera);
+        const active = destClone || sourceClone;
+        const rect = destRect || sourceRect;
+        const scale = lerp(1, 0.62, alt);
+        active.style.left = rect.left + (rect.width * (1 - scale)) / 2 + "px";
+        active.style.top = rect.top + (rect.height * (1 - scale)) / 2 - alt * 36 + "px";
+        active.style.transform = "scale(" + scale + ")";
+        active.style.transformOrigin = "top left";
+        els.leapChrome.style.opacity = String(1 - alt);
         if (t < 1) {
           window.requestAnimationFrame(frame);
           return;
         }
-        if (!swapped) {
-          applyChange();
-          render();
+        clearLeap();
+        resolve();
+      }
+
+      window.requestAnimationFrame(frame);
+    });
+  }
+
+  function playLeapTransition(process, fromId, toId, applyChange) {
+    return new Promise(function (resolve) {
+      const sourceCard = els.cardStage.querySelector(".card");
+      const layout = tree.layoutProcess(process);
+      if (!sourceCard || !layout.positions[fromId] || (toId && !layout.positions[toId])) {
+        playCardLeap(applyChange).then(resolve);
+        return;
+      }
+
+      const sourceRect = readRect(sourceCard);
+      const sourceClone = cloneCard(sourceCard, sourceRect);
+      const fromPos = layout.positions[fromId];
+      const unit = sourceRect.width / tree.NODE_W;
+      const neighborSize = {
+        cardWidth: sourceRect.width,
+        cardHeight: sourceRect.height,
+        neighborWidth: Math.max(168, sourceRect.width * 0.58),
+        neighborHeight: Math.max(118, sourceRect.height * 0.42),
+      };
+
+      els.leapWorld.innerHTML = "";
+      els.leapChrome.innerHTML = "";
+      fillChrome(els.leapChrome, currentChromePieces());
+
+      const fromBox = {
+        x: 0,
+        y: 0,
+        width: sourceRect.width,
+        height: sourceRect.height,
+      };
+      placeBox(sourceClone, fromBox);
+      els.leapWorld.appendChild(sourceClone);
+
+      const startCam = cameraMatchingRect(fromBox, sourceRect);
+      els.stepTransition.hidden = false;
+      els.app.classList.add("is-leaping");
+      applyLeapCamera(startCam);
+
+      applyChange();
+      render();
+
+      const destCard = els.cardStage.querySelector(".card");
+      if (!destCard) {
+        clearLeap();
+        resolve();
+        return;
+      }
+      const destRect = readRect(destCard);
+      const destClone = cloneCard(destCard, destRect);
+      const toBox = separateCards(
+        fromBox,
+        toId
+          ? cardWorldBox(layout, toId, fromPos, unit, destRect)
+          : {
+              x: 0,
+              y: fromBox.height + 78,
+              width: destRect.width,
+              height: destRect.height,
+            }
+      );
+      placeBox(destClone, toBox);
+      destClone.style.opacity = "0";
+      sourceClone.style.opacity = "1";
+
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "leap-edges");
+      const route = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      route.setAttribute("d", edgeBetween(fromBox, toBox));
+      route.setAttribute("class", "is-route");
+      svg.appendChild(route);
+      svg.style.opacity = "0";
+      els.leapWorld.appendChild(svg);
+
+      Object.keys(layout.positions).forEach(function (nodeId) {
+        if (nodeId === fromId || nodeId === toId) return;
+        const box = neighborBox(layout, nodeId, fromPos, unit, neighborSize);
+        if (!box) return;
+        const neighbor = makeNeighbor(process, nodeId);
+        neighbor.style.opacity = "0";
+        placeBox(neighbor, box);
+        els.leapWorld.appendChild(neighbor);
+      });
+      els.leapWorld.appendChild(destClone);
+
+      const destChrome = document.createElement("div");
+      destChrome.className = "leap-chrome";
+      destChrome.style.opacity = "0";
+      fillChrome(destChrome, currentChromePieces());
+      els.stepTransition.appendChild(destChrome);
+
+      const viewW = window.innerWidth;
+      const viewH = window.innerHeight;
+      const airPad = 36;
+      const airBox = expandRect(unionBox(fromBox, toBox), 28);
+      const airToCam = cameraFitRect(expandRect(toBox, 54), viewW, viewH, airPad);
+      const airBothCam = cameraFitRect(airBox, viewW, viewH, airPad);
+      const endCam = cameraMatchingRect(toBox, destRect);
+      const duration = 860;
+      const started = performance.now();
+      frame(started);
+
+      function frame(now) {
+        const t = Math.min(1, (now - started) / duration);
+        const alt = leapAltitude(t);
+        const travel = leapTravel(t);
+        const airCam = lerpCamera(airBothCam, airToCam, travel * 0.28);
+        const groundCam = lerpCamera(startCam, endCam, travel);
+        applyLeapCamera(lerpCamera(groundCam, airCam, alt));
+
+        const land = t < 0.60 ? 0 : easeInOutCubic((t - 0.60) / 0.40);
+        const reveal = Math.max(0, (alt - 0.42) / 0.4);
+        const leave = land <= 0 ? 1 : Math.max(0, 1 - land / 0.38);
+        sourceClone.style.opacity = String(leave);
+        destClone.style.opacity = land > 0 ? "1" : String(Math.min(1, reveal));
+        els.leapWorld.querySelectorAll(".leap-node, .leap-edges").forEach(function (el) {
+          el.style.opacity = String(Math.min(1, reveal) * leave);
+        });
+        els.leapChrome.style.opacity = String(Math.max(0, 1 - Math.max(0, alt - 0.06) / 0.72) * (1 - land));
+        destChrome.style.opacity = String(land);
+
+        if (t < 1) {
+          window.requestAnimationFrame(frame);
+          return;
         }
-        els.stepTransition.hidden = true;
-        els.stepTransitionCanvas.innerHTML = "";
-        els.stepTransitionCanvas.style.transform = "";
+        destChrome.remove();
+        clearLeap();
         resolve();
       }
 
@@ -483,16 +763,10 @@
     }
     transitioning = true;
     const process = activeProcess();
-    const canShowTree =
-      process &&
-      fromId &&
-      toId &&
-      process.nodes[fromId] &&
-      process.nodes[toId] &&
-      fromId !== toId;
-    const play = canShowTree
-      ? playTreeTransition(process, fromId, toId, applyChange)
-      : playCardSwap(applyChange);
+    const play =
+      process && fromId && process.nodes[fromId]
+        ? playLeapTransition(process, fromId, toId, applyChange)
+        : playCardLeap(applyChange);
     play.then(function () {
       transitioning = false;
     });

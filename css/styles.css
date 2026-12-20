@@ -322,29 +322,90 @@ button {
   z-index: 25;
   overflow: hidden;
   background: var(--paper);
+  pointer-events: none;
 }
 
-.step-transition-canvas {
+.leap-chrome,
+.leap-world {
   position: absolute;
-  left: 0;
-  top: 0;
+  inset: 0;
+}
+
+.leap-world {
   transform-origin: 0 0;
   will-change: transform;
 }
 
-.step-transition .tree-node,
-.step-transition .start-badge {
+.leap-chrome-piece {
+  position: absolute;
+  margin: 0;
   pointer-events: none;
 }
 
-.step-transition .tree-node.is-from,
-.step-transition .tree-node.is-to {
-  border-color: var(--ink);
+.leap-card,
+.leap-node {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
 }
 
-.step-transition .tree-svg path.is-route {
+.leap-card {
+  overflow: hidden;
+}
+
+.leap-card input,
+.leap-card textarea,
+.leap-card button {
+  pointer-events: none;
+}
+
+.leap-node {
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+  color: inherit;
+}
+
+.leap-node h3 {
+  margin: 0 0 6px;
+  font-size: 0.92rem;
+}
+
+.leap-node p,
+.leap-node li {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.leap-node ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.leap-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.leap-edges path {
+  fill: none;
+  stroke: #444;
+  stroke-width: 2.4;
+}
+
+.leap-edges path.is-route {
   stroke: var(--ink);
-  stroke-width: 3;
+  stroke-width: 3.2;
+}
+
+.app.is-leaping {
+  visibility: hidden;
 }
 
 .card {
