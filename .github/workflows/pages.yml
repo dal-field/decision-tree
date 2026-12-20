@@ -32,7 +32,7 @@ jobs:
       - name: Prepare Pages files
         run: |
           mkdir -p _site
-          cp index.html .nojekyll manifest.webmanifest version.json _site/
+          cp index.html .nojekyll manifest.webmanifest version.json favicon.ico apple-touch-icon.png _site/
           cp -R css js assets _site/
           VERSION="${GITHUB_SHA}"
           printf '{"version":"%s"}\n' "$VERSION" > _site/version.json
