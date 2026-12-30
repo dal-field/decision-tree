@@ -605,6 +605,7 @@ button {
 
 .card-title,
 .card-description,
+.card-description-view,
 .option-label {
   width: 100%;
   border: 0;
@@ -621,11 +622,68 @@ button {
   margin: 0 0 10px;
 }
 
-.card-description {
+.card-description,
+.card-description-view {
   min-height: 72px;
   line-height: 1.55;
   color: #333;
-  margin: 0 0 22px;
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+}
+
+.card-description-view {
+  cursor: text;
+}
+
+.card-description-view a {
+  color: #1d4ed8;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.card-description-placeholder {
+  color: #b0b0b0;
+}
+
+.card-description-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+.desc-link-btn,
+.desc-link-editor .quiet-btn {
+  padding: 4px 10px;
+  font-size: 0.86rem;
+}
+
+.desc-link-editor {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 16px;
+}
+
+.desc-link-editor[hidden],
+.card-description[hidden],
+.card-description-view[hidden],
+.desc-link-remove[hidden],
+#desc-link-remove[hidden] {
+  display: none;
+}
+
+.desc-link-editor input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: white;
+  color: var(--ink);
+}
+
+.card-description-block {
+  margin: 0 0 8px;
 }
 
 .card-title:focus,
