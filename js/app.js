@@ -63,9 +63,13 @@
   let treeCamera = null;
   let pinch = null;
   let pinchOrigin = null;
-  let wheelTimer = null;
+  let pinchAnim = 0;
+  let wheelZoom = null;
   let treePan = null;
   let suppressTreeClick = false;
+  const WHEEL_IDLE_MS = 320;
+  const WHEEL_ZOOM_SENSITIVITY = 0.0028;
+  const WHEEL_PINCH_SENSITIVITY = 0.01;
 
   function activeProcess() {
     return (
@@ -1900,7 +1904,8 @@
       title.style.margin = "0 0 " + lerp(face.titleMargin, 0, morph) + "px";
       title.style.padding = "0";
       title.style.fontWeight = "700";
-      title.style.width = lerp(face.titleWidth || nodeTitleWidth * faceScale, nodeTitleWidth * faceScale, morph) + "px";
+      title.style.width = "100%";
+      title.style.textAlign = morph < 0.22 ? "left" : "center";
     }
     const nodeStyle = node ? getComputedStyle(node) : null;
     if (nodeStyle && morph > 0.7) {
@@ -2134,6 +2139,8 @@
       slotBlend: page === "cards" ? 1 : 0,
       morph: page === "cards" ? 0 : 1,
       fromPage: page,
+      fromWheel: false,
+      settling: false,
       fitScale: fitCamera.scale,
     };
     // A pinch must own the gesture. Tree pan keeps the pre-pinch camera and the
@@ -2169,8 +2176,11 @@
   }
 
   function landOnTree(camera) {
+    stopWheelZoom();
+    pinchAnim += 1;
     if (pinch) {
       pinch.morph = 1;
+      pinch.settling = false;
       paintPinch();
     }
     treeCamera = { scale: camera.scale, x: camera.x, y: camera.y };
@@ -2180,6 +2190,8 @@
   }
 
   function landOnCards() {
+    stopWheelZoom();
+    pinchAnim += 1;
     const process = activeProcess();
     if (pinch && pinch.keepHistory && pinchOrigin && pinchOrigin.nodeId === pinch.focusId) {
       session.currentNodeId = pinchOrigin.nodeId;
@@ -2201,6 +2213,8 @@
 
   function settlePinch(targetCamera, thenLand) {
     if (!pinch) return;
+    const anim = ++pinchAnim;
+    pinch.settling = true;
     if (prefersReducedMotion()) {
       pinch.camera = targetCamera;
       pinch.slotBlend = thenLand === "cards" ? 1 : 0;
@@ -2222,7 +2236,7 @@
     const started = performance.now();
     const duration = 160;
     function frame(now) {
-      if (!pinch) return;
+      if (!pinch || anim !== pinchAnim) return;
       const t = Math.min(1, (now - started) / duration);
       const eased = easeInOutCubic(t);
       pinch.camera = {
@@ -2244,6 +2258,7 @@
   }
 
   function finishPinch() {
+    stopWheelZoom();
     if (!pinch) return;
     const cardScale = pinch.cardCamera.scale;
     const scale = pinch.fingerCamera.scale;
@@ -2293,21 +2308,186 @@
     finishPinch();
   }
 
+  function wheelDeltaPixels(event) {
+    let dx = event.deltaX;
+    let dy = event.deltaY;
+    if (event.deltaMode === 1) {
+      dx *= 16;
+      dy *= 16;
+    } else if (event.deltaMode === 2) {
+      dx *= window.innerWidth;
+      dy *= window.innerHeight;
+    }
+    return { dx: dx, dy: dy };
+  }
+
+  function elementCanScroll(el, dx, dy) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    const style = window.getComputedStyle(el);
+    if (dy) {
+      const overflowY = style.overflowY;
+      const scrollableY = overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay";
+      if (scrollableY && el.scrollHeight > el.clientHeight + 1) {
+        if (dy < 0 && el.scrollTop > 0) return true;
+        if (dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+      }
+    }
+    if (dx) {
+      const overflowX = style.overflowX;
+      const scrollableX = overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay";
+      if (scrollableX && el.scrollWidth > el.clientWidth + 1) {
+        if (dx < 0 && el.scrollLeft > 0) return true;
+        if (dx > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+      }
+    }
+    return false;
+  }
+
+  function wheelShouldStayNative(event, delta) {
+    const target = event.target;
+    if (
+      target &&
+      target.closest &&
+      (target.closest(".menu-wrap") || target.closest(".modal-backdrop") || target.closest(".modal"))
+    ) {
+      return true;
+    }
+    let node = target && target.nodeType === 1 ? target : target && target.parentElement;
+    while (node && node !== document.body) {
+      if (elementCanScroll(node, delta.dx, delta.dy)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function stopWheelZoom() {
+    if (!wheelZoom) return;
+    if (wheelZoom.raf) window.cancelAnimationFrame(wheelZoom.raf);
+    if (wheelZoom.idle) clearTimeout(wheelZoom.idle);
+    wheelZoom = null;
+  }
+
+  function applyPinchScaleAround(center, nextScale) {
+    if (!pinch || !center) return;
+    const maxScale = pinch.cardCamera.scale;
+    const minScale = Math.min(pinch.fitCamera.scale, pinch.startCamera.scale);
+    const scale = clamp(nextScale, minScale, maxScale);
+    const from = pinch.fingerCamera || pinch.camera;
+    if (!from || !from.scale) return;
+    const worldX = (center.x - from.x) / from.scale;
+    const worldY = (center.y - from.y) / from.scale;
+    const finger = {
+      scale: scale,
+      x: center.x - worldX * scale,
+      y: center.y - worldY * scale,
+    };
+    const blend = slotBlendFor(
+      finger.scale,
+      maxScale,
+      pinch.fromPage === "tree" || finger.scale >= pinch.startCamera.scale
+    );
+    pinch.fingerCamera = finger;
+    pinch.slotBlend = pinch.fromPage === "cards" && finger.scale < pinch.startCamera.scale ? 0 : blend;
+    if (pinch.fromPage === "cards" && finger.scale >= pinch.startCamera.scale * 0.995) pinch.slotBlend = 1;
+    pinch.camera = blendedCamera(finger, pinch.cardCamera, pinch.slotBlend);
+    pinch.morph = morphFromRatio(pinch.camera.scale / pinch.cardCamera.scale);
+    paintPinch();
+  }
+
+  function tickWheelZoom(now) {
+    if (!wheelZoom || !pinch) {
+      wheelZoom = null;
+      return;
+    }
+    const dt = Math.min(34, Math.max(8, now - wheelZoom.lastFrame));
+    wheelZoom.lastFrame = now;
+    const current = pinch.fingerCamera.scale;
+    const target = wheelZoom.targetScale;
+    if (prefersReducedMotion() || Math.abs(target - current) < 0.0012) {
+      applyPinchScaleAround(wheelZoom.center, target);
+      wheelZoom.raf = 0;
+      return;
+    }
+    const follow = 1 - Math.exp(-dt / 48);
+    applyPinchScaleAround(wheelZoom.center, lerp(current, target, follow));
+    wheelZoom.raf = window.requestAnimationFrame(tickWheelZoom);
+  }
+
+  function queueWheelFinish() {
+    if (!wheelZoom) return;
+    clearTimeout(wheelZoom.idle);
+    wheelZoom.idle = setTimeout(finishWheelZoom, WHEEL_IDLE_MS);
+  }
+
+  function finishWheelZoom() {
+    if (!wheelZoom) return;
+    if (!pinch) {
+      stopWheelZoom();
+      return;
+    }
+    const current = pinch.fingerCamera.scale;
+    if (wheelZoom.raf || Math.abs(current - wheelZoom.targetScale) > 0.002) {
+      if (!wheelZoom.raf) {
+        wheelZoom.lastFrame = performance.now();
+        wheelZoom.raf = window.requestAnimationFrame(tickWheelZoom);
+      }
+      wheelZoom.idle = setTimeout(finishWheelZoom, 48);
+      return;
+    }
+    applyPinchScaleAround(wheelZoom.center, wheelZoom.targetScale);
+    stopWheelZoom();
+    finishPinch();
+  }
+
   function onWheel(event) {
-    if (!event.ctrlKey) return;
-    if (transitioning || els.app.hidden) return;
+    if (transitioning || !els.app || els.app.hidden) return;
+    const delta = wheelDeltaPixels(event);
+    const pinchGesture = Boolean(event.ctrlKey);
+    if (!pinchGesture && Math.abs(delta.dy) < 0.2) return;
+    if (!pinchGesture && !els.menuPanel.hidden) return;
+    if (!pinchGesture && wheelShouldStayNative(event, delta)) return;
+    if (!pinchGesture && Math.abs(delta.dx) > Math.abs(delta.dy) * 1.35) return;
+
     event.preventDefault();
+    if (!els.modalBackdrop.hidden) return;
+    if (pinch && !pinch.fromWheel) return;
+
     const center = { x: event.clientX, y: event.clientY };
+    if (pinch && pinch.settling) {
+      pinchAnim += 1;
+      pinch.settling = false;
+      pinch.fingerCamera = {
+        scale: pinch.camera.scale,
+        x: pinch.camera.x,
+        y: pinch.camera.y,
+      };
+    }
     if (!pinch) {
       if (!beginPinch(center, 100)) return;
+      pinch.fromWheel = true;
     }
-    const nextDist = pinch.startDist * Math.exp(-event.deltaY * 0.01);
-    updatePinch(center, nextDist);
-    pinch.startDist = nextDist;
-    pinch.startCenter = center;
-    pinch.startCamera = pinch.fingerCamera;
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(finishPinch, 140);
+
+    const sensitivity = pinchGesture ? WHEEL_PINCH_SENSITIVITY : WHEEL_ZOOM_SENSITIVITY;
+    const factor = Math.exp(-clamp(delta.dy, -140, 140) * sensitivity);
+    if (!wheelZoom) {
+      wheelZoom = {
+        center: center,
+        targetScale: pinch.fingerCamera.scale,
+        raf: 0,
+        idle: 0,
+        lastFrame: performance.now(),
+      };
+    }
+    wheelZoom.center = center;
+    const maxScale = pinch.cardCamera.scale;
+    const minScale = Math.min(pinch.fitCamera.scale, pinch.startCamera.scale);
+    wheelZoom.targetScale = clamp(wheelZoom.targetScale * factor, minScale, maxScale);
+    if (!wheelZoom.raf) {
+      wheelZoom.lastFrame = performance.now();
+      if (prefersReducedMotion()) applyPinchScaleAround(center, wheelZoom.targetScale);
+      else wheelZoom.raf = window.requestAnimationFrame(tickWheelZoom);
+    }
+    queueWheelFinish();
   }
 
   function cancelTreePan() {
