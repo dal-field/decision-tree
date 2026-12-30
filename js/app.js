@@ -26,6 +26,8 @@
     treeCanvas: document.getElementById("tree-canvas"),
     treeFit: document.getElementById("tree-fit"),
     treeScroll: document.getElementById("tree-scroll"),
+    treeStepMenu: document.getElementById("tree-step-menu"),
+    treeDuplicateBtn: document.getElementById("tree-duplicate-btn"),
     processList: document.getElementById("process-list"),
     menuBtn: document.getElementById("menu-btn"),
     menuPanel: document.getElementById("menu-panel"),
@@ -67,6 +69,11 @@
   let wheelZoom = null;
   let treePan = null;
   let suppressTreeClick = false;
+  let treeMenuNodeId = null;
+  let treePlace = null;
+  let treePress = null;
+  const TREE_LONG_PRESS_MS = 480;
+  const TREE_DROP_PX = 46;
   const WHEEL_IDLE_MS = 320;
   const WHEEL_ZOOM_SENSITIVITY = 0.0028;
   const WHEEL_PINCH_SENSITIVITY = 0.01;
@@ -1538,6 +1545,8 @@
 
   function setPage(next, keepTreeCamera) {
     page = next;
+    closeTreeStepMenu();
+    cancelTreePlace();
     if (next !== "tree" || !keepTreeCamera) {
       treeCamera = null;
       suppressTreeClick = false;
@@ -2083,7 +2092,7 @@
   }
 
   function beginPinch(center, dist) {
-    if (pinch || transitioning || !els.modalBackdrop.hidden || !els.app || els.app.hidden) return false;
+    if (pinch || transitioning || treePlace || !els.modalBackdrop.hidden || !els.app || els.app.hidden) return false;
     const process = activeProcess();
     if (!process || !processHasCreatedCards(process) || session.ended) return false;
     const fitCamera = fittedTreeCamera(process);
@@ -2289,6 +2298,8 @@
 
   function onTouchStart(event) {
     if (event.touches.length !== 2) return;
+    cancelTreeLongPress();
+    closeTreeStepMenu();
     const points = activeTouches(event);
     if (beginPinch(touchCenter(points[0], points[1]), touchDistance(points[0], points[1]))) {
       event.preventDefault();
@@ -2440,7 +2451,7 @@
   }
 
   function onWheel(event) {
-    if (transitioning || !els.app || els.app.hidden) return;
+    if (transitioning || treePlace || !els.app || els.app.hidden) return;
     const delta = wheelDeltaPixels(event);
     const pinchGesture = Boolean(event.ctrlKey);
     if (!pinchGesture && Math.abs(delta.dy) < 0.2) return;
@@ -2490,6 +2501,293 @@
     queueWheelFinish();
   }
 
+  function closeTreeStepMenu() {
+    treeMenuNodeId = null;
+    if (els.treeStepMenu) els.treeStepMenu.hidden = true;
+  }
+
+  function cancelTreeLongPress() {
+    if (!treePress) return;
+    clearTimeout(treePress.timer);
+    treePress = null;
+  }
+
+  function startTreeLongPress(event) {
+    cancelTreeLongPress();
+    if (event.pointerType === "mouse") return;
+    const node = event.target.closest(".tree-node");
+    if (!node) return;
+    const id = node.getAttribute("data-node-id");
+    treePress = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      nodeId: id,
+      timer: setTimeout(function () {
+        treePress = null;
+        cancelTreePan();
+        suppressTreeClick = true;
+        openTreeStepMenu(id, event.clientX, event.clientY);
+      }, TREE_LONG_PRESS_MS),
+    };
+  }
+
+  function openTreeStepMenu(nodeId, clientX, clientY) {
+    if (!nodeId || !els.treeStepMenu) return;
+    treeMenuNodeId = nodeId;
+    els.treeStepMenu.hidden = false;
+    const width = els.treeStepMenu.offsetWidth || 140;
+    const height = els.treeStepMenu.offsetHeight || 44;
+    const left = Math.min(clientX, window.innerWidth - width - 8);
+    const top = Math.min(clientY, window.innerHeight - height - 8);
+    els.treeStepMenu.style.left = Math.max(8, left) + "px";
+    els.treeStepMenu.style.top = Math.max(8, top) + "px";
+  }
+
+  function onTreeContextMenu(event) {
+    if (page !== "tree" || pinch || treePlace) return;
+    const node = event.target.closest(".tree-node");
+    if (!node) return;
+    event.preventDefault();
+    cancelTreePan();
+    suppressTreeClick = true;
+    openTreeStepMenu(node.getAttribute("data-node-id"), event.clientX, event.clientY);
+  }
+
+  function ghostNodeElement(copy) {
+    const ghost = document.createElement("div");
+    ghost.className = "tree-node tree-dup-ghost";
+    ghost.innerHTML =
+      "<h3>" +
+      tree.escapeHtml(copy.title || "Title") +
+      "</h3>" +
+      (copy.options.length
+        ? "<ul>" +
+          copy.options
+            .slice(0, 3)
+            .map(function (option) {
+              return "<li>" + tree.escapeHtml(option.label || "Option") + " · end</li>";
+            })
+            .join("") +
+          "</ul>"
+        : "<p>No options yet</p>");
+    tree.applyNodeLook(ghost, copy);
+    return ghost;
+  }
+
+  function clearDropMarks() {
+    els.treeCanvas.querySelectorAll(".is-drop-target").forEach(function (el) {
+      el.classList.remove("is-drop-target");
+    });
+    const preview = els.treeCanvas.querySelector(".tree-dup-preview");
+    if (preview) preview.remove();
+  }
+
+  function cancelTreePlace() {
+    if (!treePlace) return;
+    if (treePlace.ghost) treePlace.ghost.remove();
+    clearDropMarks();
+    treePlace = null;
+    document.body.classList.remove("is-placing-step");
+  }
+
+  function canvasPoint(clientX, clientY) {
+    const camera = readTreeCamera();
+    if (!camera) return null;
+    return {
+      x: (clientX - camera.x) / camera.scale,
+      y: (clientY - camera.y) / camera.scale,
+      scale: camera.scale,
+    };
+  }
+
+  function screenDistanceToPath(path, clientX, clientY) {
+    const svg = path.ownerSVGElement;
+    if (!svg || !svg.getScreenCTM) return Infinity;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return Infinity;
+    const length = path.getTotalLength();
+    let best = Infinity;
+    const steps = Math.max(12, Math.ceil(length / 10));
+    for (let i = 0; i <= steps; i += 1) {
+      const point = path.getPointAtLength((length * i) / steps);
+      const screenX = ctm.a * point.x + ctm.c * point.y + ctm.e;
+      const screenY = ctm.b * point.x + ctm.d * point.y + ctm.f;
+      const dist = Math.hypot(screenX - clientX, screenY - clientY);
+      if (dist < best) best = dist;
+    }
+    return best;
+  }
+
+  function findDropTarget(clientX, clientY) {
+    const process = activeProcess();
+    if (!process) return null;
+    let best = null;
+    function consider(target, dist) {
+      if (dist > TREE_DROP_PX) return;
+      if (!best || dist < best.dist) best = { target: target, dist: dist };
+    }
+
+    const startBadge = els.treeCanvas.querySelector(".start-badge");
+    const startNode = els.treeCanvas.querySelector('.tree-node[data-node-id="' + process.startNodeId + '"]');
+    if (startBadge) {
+      const rect = startBadge.getBoundingClientRect();
+      consider({ type: "prepend" }, Math.hypot(clientX - (rect.left + rect.width / 2), clientY - (rect.top + rect.height / 2)));
+    }
+    if (startNode) {
+      const rect = startNode.getBoundingClientRect();
+      consider({ type: "prepend" }, Math.hypot(clientX - (rect.left + rect.width / 2), clientY - rect.top));
+    }
+
+    els.treeCanvas.querySelectorAll(".end-badge").forEach(function (badge) {
+      const rect = badge.getBoundingClientRect();
+      consider(
+        { type: "append", nodeId: badge.getAttribute("data-node-id") },
+        Math.hypot(clientX - (rect.left + rect.width / 2), clientY - (rect.top + rect.height / 2))
+      );
+    });
+    Object.keys(process.nodes).forEach(function (id) {
+      const node = process.nodes[id];
+      if (!node || node.options.length) return;
+      const el = els.treeCanvas.querySelector('.tree-node[data-node-id="' + id + '"]');
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      consider({ type: "append", nodeId: id }, Math.hypot(clientX - (rect.left + rect.width / 2), clientY - rect.bottom));
+    });
+
+    els.treeCanvas.querySelectorAll(".tree-svg path[data-from-id]").forEach(function (path) {
+      const fromId = path.getAttribute("data-from-id");
+      const toId = path.getAttribute("data-to-id");
+      const from = process.nodes[fromId];
+      if (!from) return;
+      const option = from.options.find(function (item) {
+        return item.targetNodeId === toId;
+      });
+      if (!option) return;
+      consider(
+        { type: "insert", fromId: fromId, optionId: option.id, toId: toId, path: path },
+        screenDistanceToPath(path, clientX, clientY)
+      );
+    });
+    return best ? best.target : null;
+  }
+
+  function paintDropPreview(target) {
+    clearDropMarks();
+    if (!target) return;
+    const process = activeProcess();
+    const layout = treeLayout(process);
+    if (!layout) return;
+    if (target.type === "prepend") {
+      const start = els.treeCanvas.querySelector(".start-badge");
+      const node = els.treeCanvas.querySelector('.tree-node[data-node-id="' + process.startNodeId + '"]');
+      if (start) start.classList.add("is-drop-target");
+      if (node) node.classList.add("is-drop-target");
+    } else if (target.type === "append") {
+      const node = els.treeCanvas.querySelector('.tree-node[data-node-id="' + target.nodeId + '"]');
+      const badge = els.treeCanvas.querySelector('.end-badge[data-node-id="' + target.nodeId + '"]');
+      if (node) node.classList.add("is-drop-target");
+      if (badge) badge.classList.add("is-drop-target");
+    } else if (target.type === "insert" && target.path) {
+      target.path.classList.add("is-drop-target");
+    }
+
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "tree-dup-preview");
+    svg.setAttribute("viewBox", "0 0 " + layout.width + " " + layout.height);
+    function addLine(fromId, toBox) {
+      const from = layout.positions[fromId];
+      if (!from || !toBox) return;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", tree.edgePath(from, toBox, false));
+      svg.appendChild(path);
+    }
+    const ghostBox = treePlace && treePlace.canvasPoint
+      ? {
+          x: treePlace.canvasPoint.x - tree.NODE_W / 2,
+          y: treePlace.canvasPoint.y - tree.NODE_H / 2,
+          w: tree.NODE_W,
+          h: tree.NODE_H,
+        }
+      : null;
+    if (target.type === "insert") {
+      addLine(target.fromId, ghostBox);
+      const to = layout.positions[target.toId];
+      if (ghostBox && to) {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", tree.edgePath(ghostBox, to, layout.ranks[target.toId] <= layout.ranks[target.fromId]));
+        svg.appendChild(path);
+      }
+    } else if (target.type === "append") {
+      addLine(target.nodeId, ghostBox);
+    } else if (target.type === "prepend" && ghostBox) {
+      const start = layout.positions[process.startNodeId];
+      if (start) {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", tree.edgePath(ghostBox, start, false));
+        svg.appendChild(path);
+      }
+    }
+    els.treeCanvas.appendChild(svg);
+  }
+
+  function updateTreePlace(clientX, clientY) {
+    if (!treePlace) return;
+    treePlace.x = clientX;
+    treePlace.y = clientY;
+    treePlace.canvasPoint = canvasPoint(clientX, clientY);
+    if (treePlace.ghost) {
+      treePlace.ghost.style.left = clientX + "px";
+      treePlace.ghost.style.top = clientY + "px";
+    }
+    treePlace.target = findDropTarget(clientX, clientY);
+    paintDropPreview(treePlace.target);
+  }
+
+  function beginTreeDuplicate() {
+    const process = activeProcess();
+    const source = process && treeMenuNodeId ? process.nodes[treeMenuNodeId] : null;
+    closeTreeStepMenu();
+    if (!process || !source) return;
+    cancelTreePlace();
+    const copy = store.duplicateStepCopy(source);
+    const ghost = ghostNodeElement(copy);
+    document.body.appendChild(ghost);
+    treePlace = {
+      copy: copy,
+      ghost: ghost,
+      target: null,
+      x: 0,
+      y: 0,
+      canvasPoint: null,
+    };
+    document.body.classList.add("is-placing-step");
+    suppressTreeClick = true;
+  }
+
+  function finishTreePlace() {
+    if (!treePlace) return;
+    const process = activeProcess();
+    const target = treePlace.target;
+    const copy = treePlace.copy;
+    cancelTreePlace();
+    if (!process || !target) return;
+    if (!store.placeDuplicate(process, copy, target)) return;
+    persist();
+    renderTree(process);
+  }
+
+  function onTreePlacePointerMove(event) {
+    if (!treePlace) return;
+    updateTreePlace(event.clientX, event.clientY);
+  }
+
+  function onTreePlacePointerUp(event) {
+    if (!treePlace) return;
+    updateTreePlace(event.clientX, event.clientY);
+    finishTreePlace();
+  }
+
   function cancelTreePan() {
     if (!treePan) {
       if (els.treeScroll) els.treeScroll.classList.remove("is-panning");
@@ -2504,7 +2802,14 @@
 
   function onTreePointerDown(event) {
     if (page !== "tree" || pinch) return;
+    if (treePlace) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      updateTreePlace(event.clientX, event.clientY);
+      return;
+    }
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    startTreeLongPress(event);
     // Extra fingers belong to pinch zoom, not pan. Taking over pan here stores
     // the camera from before the pinch and later applies the whole finger travel.
     if (treePan && event.pointerId !== treePan.id) return;
@@ -2525,6 +2830,9 @@
   }
 
   function onTreePointerMove(event) {
+    if (treePress && event.pointerId === treePress.id) {
+      if (Math.hypot(event.clientX - treePress.x, event.clientY - treePress.y) > 8) cancelTreeLongPress();
+    }
     if (pinch || !treePan || event.pointerId !== treePan.id) return;
     const dx = event.clientX - treePan.x;
     const dy = event.clientY - treePan.y;
@@ -2540,10 +2848,22 @@
   }
 
   function onTreePointerUp(event) {
+    if (treeMenuNodeId) {
+      suppressTreeClick = true;
+      cancelTreeLongPress();
+      if (treePan && event.pointerId === treePan.id) cancelTreePan();
+      return;
+    }
     if (!treePan || event.pointerId !== treePan.id) return;
     const hit = treePan.hit;
     const moved = treePan.moved;
     cancelTreePan();
+    const openedMenu = Boolean(treeMenuNodeId);
+    cancelTreeLongPress();
+    if (openedMenu || suppressTreeClick) {
+      suppressTreeClick = true;
+      return;
+    }
     if (moved) suppressTreeClick = true;
     else if (hit) {
       hit.click();
@@ -2568,6 +2888,16 @@
   window.addEventListener("wheel", onWheel, { passive: false });
   els.treeScroll.addEventListener("pointerdown", onTreePointerDown);
   els.treeScroll.addEventListener("click", onTreeClickCapture, true);
+  els.treeScroll.addEventListener("contextmenu", onTreeContextMenu);
+  els.treeDuplicateBtn.addEventListener("click", function (event) {
+    event.stopPropagation();
+    beginTreeDuplicate();
+  });
+  document.addEventListener("pointermove", onTreePlacePointerMove);
+  document.addEventListener("pointerup", onTreePlacePointerUp);
+  document.addEventListener("click", function (event) {
+    if (!els.treeStepMenu.hidden && !event.target.closest("#tree-step-menu")) closeTreeStepMenu();
+  });
 
   document.querySelectorAll(".tab").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -2739,6 +3069,8 @@
     if (event.key === "Escape") {
       closeModal();
       closeMenu();
+      closeTreeStepMenu();
+      cancelTreePlace();
     }
   });
 

@@ -786,6 +786,72 @@ button {
   box-shadow: var(--shadow);
   text-align: left;
   color: inherit;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.tree-node.is-drop-target,
+.start-badge.is-drop-target,
+.end-badge.is-drop-target {
+  outline: 3px solid #1c1c1c;
+  outline-offset: 3px;
+}
+
+.tree-svg path.is-drop-target {
+  stroke: #1c1c1c;
+  stroke-width: 3.4;
+}
+
+.tree-step-menu {
+  position: fixed;
+  z-index: 28;
+  min-width: 132px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.tree-step-menu button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: inherit;
+}
+
+.tree-step-menu button:hover {
+  background: #f2f2f2;
+}
+
+.tree-dup-ghost {
+  position: fixed;
+  z-index: 27;
+  width: 210px;
+  height: 176px;
+  pointer-events: none;
+  opacity: 0.92;
+  transform: translate(-50%, -50%);
+}
+
+.tree-dup-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+
+.tree-dup-preview path {
+  fill: none;
+  stroke: #1c1c1c;
+  stroke-width: 2.6;
+  stroke-dasharray: 7 5;
 }
 
 .tree-node.is-selected {
@@ -911,6 +977,7 @@ button {
 .boot-screen[hidden],
 .step-transition[hidden],
 .pinch-zoom[hidden],
+.tree-step-menu[hidden],
 .update-banner[hidden],
 .card-toolbar[hidden],
 .auth-error[hidden],

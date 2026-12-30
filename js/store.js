@@ -397,6 +397,86 @@
     return changed;
   }
 
+  function duplicateStepCopy(node) {
+    if (!node) return null;
+    return {
+      id: uid("n"),
+      title: node.title == null ? "" : String(node.title),
+      description: node.description == null ? "" : String(node.description),
+      namedByOptionId: null,
+      borderColor: normalizeBorderColor(node.borderColor),
+      backgroundColor: normalizeBackgroundColor(node.backgroundColor),
+      options: Array.isArray(node.options)
+        ? node.options.map(function (option) {
+            return {
+              id: uid("o"),
+              label: option && option.label != null ? String(option.label) : "",
+              targetNodeId: null,
+            };
+          })
+        : [],
+    };
+  }
+
+  function continueCopyTo(process, copy, destId) {
+    if (!process || !copy || !destId || !process.nodes[destId] || destId === copy.id) return;
+    if (!copy.options.length) {
+      copy.options.push(createOption(destinationLabel(process, destId), destId));
+      return;
+    }
+    setContinuation(process, copy, destId);
+  }
+
+  function placeDuplicate(process, copy, placement) {
+    if (!process || !copy || !placement || process.nodes[copy.id]) return false;
+    process.nodes[copy.id] = copy;
+    if (placement.type === "prepend") {
+      const previousStart = process.startNodeId;
+      process.startNodeId = copy.id;
+      copy.namedByOptionId = null;
+      if (previousStart && process.nodes[previousStart]) continueCopyTo(process, copy, previousStart);
+      touch(process);
+      return true;
+    }
+    if (placement.type === "append") {
+      const parent = process.nodes[placement.nodeId];
+      if (!parent) {
+        delete process.nodes[copy.id];
+        return false;
+      }
+      const option = createOption(String(copy.title || "").trim() || "Continue", copy.id);
+      parent.options.push(option);
+      claimTitle(process, option, copy);
+      touch(process);
+      return true;
+    }
+    if (placement.type === "insert") {
+      const parent = process.nodes[placement.fromId];
+      const option =
+        parent &&
+        parent.options.find(function (item) {
+          return item.id === placement.optionId;
+        });
+      if (!option || option.targetNodeId !== placement.toId || !process.nodes[placement.toId]) {
+        delete process.nodes[copy.id];
+        return false;
+      }
+      const child = process.nodes[placement.toId];
+      if (child && child.namedByOptionId === option.id) child.namedByOptionId = null;
+      releaseTitle(process, option.id);
+      if (String(option.label || "") === String((child && child.title) || "")) {
+        option.label = String(copy.title || "").trim() || option.label;
+      }
+      option.targetNodeId = copy.id;
+      copy.namedByOptionId = null;
+      continueCopyTo(process, copy, placement.toId);
+      touch(process);
+      return true;
+    }
+    delete process.nodes[copy.id];
+    return false;
+  }
+
   function remapProcess(process, name) {
     const idMap = {};
     Object.keys(process.nodes).forEach(function (oldId) {
@@ -511,5 +591,7 @@
     linkDestinationId: linkDestinationId,
     repairDetachedOptionSteps: repairDetachedOptionSteps,
     isContinuationOption: isContinuationOption,
+    duplicateStepCopy: duplicateStepCopy,
+    placeDuplicate: placeDuplicate,
   };
 })(window);
