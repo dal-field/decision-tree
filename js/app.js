@@ -1003,9 +1003,9 @@
 
     els.cardStage.innerHTML =
       '<article class="card">' +
-      '<input class="card-title" id="card-title" type="text" maxlength="120" value="' +
+      '<textarea class="card-title" id="card-title" rows="1" maxlength="120" placeholder="Title" aria-label="Title">' +
       tree.escapeHtml(node.title) +
-      '" placeholder="Title" aria-label="Title" />' +
+      "</textarea>" +
       '<div class="card-description-block">' +
       '<div class="card-description-view" id="card-description-view" tabindex="0" role="button" aria-label="Edit step description"></div>' +
       '<textarea class="card-description" id="card-description" placeholder="Step description..." hidden>' +
@@ -1062,12 +1062,23 @@
     const titleInput = document.getElementById("card-title");
     const descriptionInput = document.getElementById("card-description");
     titleInput.addEventListener("input", function () {
+      const cleaned = titleInput.value.replace(/[\r\n]+/g, " ");
+      if (cleaned !== titleInput.value) titleInput.value = cleaned;
       node.title = titleInput.value;
       store.syncOptionFromTitle(process, node);
       store.touch(process);
       persist();
       renderPath(process);
+      autosizeTitle(titleInput);
     });
+    titleInput.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const descriptionView = document.getElementById("card-description-view");
+      if (descriptionView) descriptionView.focus();
+      else if (descriptionInput) descriptionInput.focus();
+    });
+    autosizeTitle(titleInput);
     descriptionInput.addEventListener("input", function () {
       node.description = descriptionInput.value;
       store.touch(process);
@@ -1469,6 +1480,12 @@
   function autosize(textarea) {
     textarea.style.height = "auto";
     textarea.style.height = Math.max(72, textarea.scrollHeight) + "px";
+  }
+
+  function autosizeTitle(textarea) {
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = textarea.scrollHeight + "px";
   }
 
   function addOption(process, node) {

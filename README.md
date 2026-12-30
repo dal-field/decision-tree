@@ -12,7 +12,7 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Saved processes stay private to the signed-in account
 - While a saved sign-in is being checked, the app shows a loading symbol instead of the sign-in screen
 - **Steps** page: one step, with a directory-style path of the branches taken and a back arrow to the parent step
-- Edit a step’s title, description, and options in place
+- Edit a step’s title, description, and options in place. A long title wraps onto more lines instead of running off the card
 - A step description can include links. Pasted or typed `http`, `https`, and `www.` addresses become clickable and open in a new tab. Select text and use Add link to add, edit, or remove a named link. Only `http`, `https`, `mailto`, and `tel` links are allowed
 - Each step can use its own border color and background color. A border other than the default black glows. Colors stay with the saved process, including Tree view, export, import, and duplicate
 - Each option row and its arrow button match the background, border, and glow of the step that option leads to
