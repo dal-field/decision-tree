@@ -1006,9 +1006,20 @@
       '<input class="card-title" id="card-title" type="text" maxlength="120" value="' +
       tree.escapeHtml(node.title) +
       '" placeholder="Title" aria-label="Title" />' +
-      '<textarea class="card-description" id="card-description" placeholder="Step description...">' +
+      '<div class="card-description-block">' +
+      '<div class="card-description-view" id="card-description-view" tabindex="0" role="button" aria-label="Edit step description"></div>' +
+      '<textarea class="card-description" id="card-description" placeholder="Step description..." hidden>' +
       tree.escapeHtml(node.description) +
       "</textarea>" +
+      '<div class="card-description-tools">' +
+      '<button type="button" class="quiet-btn desc-link-btn" id="desc-link-btn">Add link</button>' +
+      "</div>" +
+      '<div class="desc-link-editor" id="desc-link-editor" hidden>' +
+      '<input id="desc-link-url" type="text" inputmode="url" placeholder="https://" aria-label="Link URL" />' +
+      '<button type="button" class="quiet-btn" id="desc-link-save">Save</button>' +
+      '<button type="button" class="quiet-btn" id="desc-link-remove" hidden>Remove</button>' +
+      "</div>" +
+      "</div>" +
       '<div class="option-list">' +
       node.options
         .map(function (option) {
@@ -1066,6 +1077,7 @@
     descriptionInput.addEventListener("input", function () {
       autosize(descriptionInput);
     });
+    bindDescriptionLinks(process, node, descriptionInput);
 
     els.cardStage.querySelectorAll("[data-option-label]").forEach(function (input) {
       input.addEventListener("input", function () {
@@ -1272,6 +1284,185 @@
         refreshChips();
         closePalettes();
       });
+    });
+  }
+
+  function safeDescriptionHref(raw) {
+    let value = String(raw || "").trim();
+    if (!value || /[\s<>"']/.test(value)) return null;
+    if (/^www\./i.test(value)) value = "https://" + value;
+    if (/^https?:\/\//i.test(value) || /^mailto:/i.test(value) || /^tel:/i.test(value)) return value;
+    return null;
+  }
+
+  function trimUrlMatch(value) {
+    return String(value || "").replace(/[),.;:!?]+$/g, "");
+  }
+
+  function parseDescription(text) {
+    const source = String(text || "");
+    const parts = [];
+    const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|(?:https?:\/\/|www\.)[^\s<]+/gi;
+    let last = 0;
+    let match;
+    while ((match = pattern.exec(source))) {
+      if (match.index > last) parts.push({ type: "text", text: source.slice(last, match.index) });
+      if (match[1] != null) {
+        const href = safeDescriptionHref(match[2]);
+        if (href) parts.push({ type: "link", text: match[1], href: href, raw: match[0] });
+        else parts.push({ type: "text", text: match[0] });
+      } else {
+        const raw = trimUrlMatch(match[0]);
+        const href = safeDescriptionHref(raw);
+        if (href) {
+          parts.push({ type: "link", text: raw, href: href, raw: raw });
+          if (raw.length < match[0].length) parts.push({ type: "text", text: match[0].slice(raw.length) });
+        } else {
+          parts.push({ type: "text", text: match[0] });
+        }
+      }
+      last = match.index + match[0].length;
+    }
+    if (last < source.length) parts.push({ type: "text", text: source.slice(last) });
+    return parts;
+  }
+
+  function renderDescriptionHtml(text) {
+    const parts = parseDescription(text);
+    if (!String(text || "").trim()) {
+      return '<span class="card-description-placeholder">Step description...</span>';
+    }
+    return parts
+      .map(function (part) {
+        if (part.type !== "link") return tree.escapeHtml(part.text).replace(/\n/g, "<br>");
+        return (
+          '<a href="' +
+          tree.escapeHtml(part.href) +
+          '" target="_blank" rel="noopener noreferrer">' +
+          tree.escapeHtml(part.text) +
+          "</a>"
+        );
+      })
+      .join("");
+  }
+
+  function findMarkdownLinkAt(text, index) {
+    const pattern = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let match;
+    while ((match = pattern.exec(String(text || "")))) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (index >= start && index <= end) {
+        return { start: start, end: end, label: match[1], href: match[2], raw: match[0] };
+      }
+    }
+    return null;
+  }
+
+  function bindDescriptionLinks(process, node, descriptionInput) {
+    const view = document.getElementById("card-description-view");
+    const linkBtn = document.getElementById("desc-link-btn");
+    const editor = document.getElementById("desc-link-editor");
+    const urlInput = document.getElementById("desc-link-url");
+    const saveBtn = document.getElementById("desc-link-save");
+    const removeBtn = document.getElementById("desc-link-remove");
+    if (!view || !linkBtn || !editor || !urlInput || !saveBtn || !removeBtn) return;
+
+    let editingLink = null;
+
+    function showView() {
+      view.innerHTML = renderDescriptionHtml(node.description);
+      view.hidden = false;
+      descriptionInput.hidden = true;
+    }
+
+    function showEdit() {
+      descriptionInput.hidden = false;
+      view.hidden = true;
+      autosize(descriptionInput);
+      descriptionInput.focus();
+    }
+
+    function closeEditor() {
+      editor.hidden = true;
+      editingLink = null;
+      removeBtn.hidden = true;
+      urlInput.value = "";
+    }
+
+    function openEditor(link) {
+      editingLink = link || null;
+      editor.hidden = false;
+      urlInput.value = link && link.href ? link.href : "";
+      removeBtn.hidden = !link;
+      urlInput.focus();
+      urlInput.select();
+    }
+
+    function currentLinkTarget() {
+      const value = descriptionInput.value;
+      const start = descriptionInput.selectionStart;
+      const end = descriptionInput.selectionEnd;
+      const existing = findMarkdownLinkAt(value, start) || (end !== start ? findMarkdownLinkAt(value, end) : null);
+      if (existing) return existing;
+      return { start: start, end: end, label: value.slice(start, end), href: "", raw: "" };
+    }
+
+    showView();
+
+    view.addEventListener("click", function (event) {
+      if (event.target.closest("a")) return;
+      showEdit();
+    });
+    view.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        showEdit();
+      }
+    });
+    descriptionInput.addEventListener("blur", function () {
+      window.setTimeout(function () {
+        if (editor.contains(document.activeElement) || document.activeElement === linkBtn) return;
+        node.description = descriptionInput.value;
+        showView();
+      }, 0);
+    });
+    linkBtn.addEventListener("mousedown", function (event) {
+      event.preventDefault();
+    });
+    linkBtn.addEventListener("click", function () {
+      if (descriptionInput.hidden) showEdit();
+      const target = currentLinkTarget();
+      openEditor(target.raw ? target : null);
+    });
+    saveBtn.addEventListener("click", function () {
+      const href = safeDescriptionHref(urlInput.value);
+      if (!href) {
+        toast("Use an http, https, mailto, or tel link");
+        return;
+      }
+      if (descriptionInput.hidden) showEdit();
+      const target = editingLink && editingLink.raw ? editingLink : currentLinkTarget();
+      const value = descriptionInput.value;
+      const label = (target.label || "").trim() || href;
+      const insert = "[" + label.replace(/[\[\]]/g, "") + "](" + href + ")";
+      descriptionInput.value = value.slice(0, target.start) + insert + value.slice(target.end);
+      node.description = descriptionInput.value;
+      store.touch(process);
+      persist();
+      autosize(descriptionInput);
+      closeEditor();
+      showView();
+    });
+    removeBtn.addEventListener("click", function () {
+      if (!editingLink || !editingLink.raw) return;
+      const value = descriptionInput.hidden ? node.description : descriptionInput.value;
+      descriptionInput.value = value.slice(0, editingLink.start) + editingLink.label + value.slice(editingLink.end);
+      node.description = descriptionInput.value;
+      store.touch(process);
+      persist();
+      closeEditor();
+      showView();
     });
   }
 
@@ -1821,7 +2012,8 @@
 
   function readCardFace(card) {
     const title = card.querySelector(".card-title");
-    const desc = card.querySelector(".card-description");
+    const desc =
+      card.querySelector(".card-description-view:not([hidden])") || card.querySelector(".card-description");
     const style = getComputedStyle(card);
     const titleStyle = title ? getComputedStyle(title) : null;
     const descStyle = desc ? getComputedStyle(desc) : null;
@@ -1865,8 +2057,9 @@
       card.style.borderWidth = "";
       const title = card.querySelector(".pinch-title");
       if (title) title.removeAttribute("style");
-      const desc = card.querySelector(".card-description");
-      if (desc) desc.removeAttribute("style");
+      card.querySelectorAll(".card-description, .card-description-view").forEach(function (desc) {
+        desc.removeAttribute("style");
+      });
       card.querySelectorAll(".option-body, .option-label, .option-list, .option-row, .option-go").forEach(function (el) {
         el.removeAttribute("style");
       });
@@ -1921,7 +2114,11 @@
       card.style.borderColor = nodeStyle.borderTopColor;
       card.style.background = nodeStyle.backgroundColor;
     }
-    const desc = card.querySelector(".card-description");
+    const desc =
+      card.querySelector(".card-description-view:not([hidden])") || card.querySelector(".card-description");
+    card.querySelectorAll(".card-description-tools, .desc-link-editor").forEach(function (el) {
+      el.hidden = true;
+    });
     if (desc) {
       const descFade = 1 - smoothstep(morph / 0.42);
       desc.style.display = "block";
