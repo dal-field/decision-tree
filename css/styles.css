@@ -417,7 +417,7 @@ button {
   margin: 0 0 6px;
   font-size: 0.92rem;
   text-align: center;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .leap-node p,
@@ -425,6 +425,7 @@ button {
   margin: 0;
   color: var(--muted);
   font-size: 0.74rem;
+  overflow-wrap: anywhere;
 }
 
 .leap-node ul {
@@ -516,6 +517,7 @@ button {
 .pinch-card-layer .leap-card.is-node-face .pinch-title {
   display: block;
   width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .tree-fit.is-camera {
@@ -616,10 +618,15 @@ button {
 }
 
 .card-title {
+  display: block;
   font-size: 1.55rem;
   font-weight: 700;
   line-height: 1.25;
   margin: 0 0 10px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  resize: none;
 }
 
 .card-description,
@@ -938,7 +945,7 @@ button {
   margin: 0 0 6px;
   font-size: 0.98rem;
   text-align: center;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .tree-node p,
@@ -946,6 +953,7 @@ button {
   margin: 0;
   color: var(--muted);
   font-size: 0.78rem;
+  overflow-wrap: anywhere;
 }
 
 .tree-node ul {
