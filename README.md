@@ -19,10 +19,11 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - Choose an option with the arrow button to open the step it leads to. Enter moves to the next option, or adds another option after the last one
 - Moving between steps lifts away from the current step, travels over the path, and lands on the next step. The back arrow and the directory path use the same motion
 - On the Steps page, pinching out zooms from the current step into the Tree page. Pinching in on the Tree page zooms back to a step
+- On a desktop, the scroll wheel and trackpad scrolling zoom the same way, including trackpad pinch. Zoom stays centered on the pointer. Scrolling still works inside text fields, the menu, and other panels that can scroll
 - On the Tree page, tapping a step opens that step and restores the page zoom after a pinch-zoom
 - Add options that create a new step, or link an option to an existing earlier or later step. A link to an existing step does not rename that step
 - If an option already leads to its own next step, linking that option keeps the next step in place. The next step then continues to the chosen step, including when that continuation is a loop
-- **Tree** page: the whole process from a larger view. It stays empty until a step has been filled in or an option has been added
+- **Tree** page: the whole process from a larger view. It stays empty until a step has been filled in or an option has been added. Each step title is centered at the top of its Tree card
 - In Tree view, a shown step with no options gets a red End badge below it, including the start step
 - Process switching, JSON export, JSON import, and sign out live in the Menu
 - A new process starts with one empty step. Adding an option and following it opens the next step, titled with that option’s text
