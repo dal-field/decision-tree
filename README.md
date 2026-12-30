@@ -21,6 +21,7 @@ Sign-in, accounts, and saved processes are handled by a separate Cloudflare Work
 - On the Steps page, pinching out zooms from the current step into the Tree page. Pinching in on the Tree page zooms back to a step
 - On a desktop, the scroll wheel and trackpad scrolling zoom the same way, including trackpad pinch. Zoom stays centered on the pointer. Scrolling still works inside text fields, the menu, and other panels that can scroll
 - On the Tree page, tapping a step opens that step and restores the page zoom after a pinch-zoom
+- On the Tree page, right-click a step, or hold it on a phone, to Duplicate it. Drag the copy onto a connection to insert it between two steps, onto an End to add it after that branch, or onto Start to make it the first step. The connection preview appears before you release. Releasing away from a target, or pressing Escape, discards the copy. The copy keeps the step’s title, description, option text, and colors, and its options start unlinked
 - Add options that create a new step, or link an option to an existing earlier or later step. A link to an existing step does not rename that step
 - If an option already leads to its own next step, linking that option keeps the next step in place. The next step then continues to the chosen step, including when that continuation is a loop
 - **Tree** page: the whole process from a larger view. It stays empty until a step has been filled in or an option has been added. Each step title is centered at the top of its Tree card
